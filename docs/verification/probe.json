@@ -1,0 +1,51 @@
+{
+  "time": "2026-11-26T20:27:01+08:00",
+  "conclusion": "存在失败项",
+  "results": [
+    {
+      "service": "text",
+      "status": "ok",
+      "latency_ms": 721,
+      "detail": "anthropic · deepseek-flash · 721ms · tokens 21/2",
+      "notes": [
+        "thinking 字段已被端点接受",
+        "响应预览：pong"
+      ],
+      "asset": ""
+    },
+    {
+      "service": "image",
+      "status": "fail",
+      "latency_ms": 0,
+      "detail": "生图失败",
+      "notes": [
+        "SERVER_ERROR: No available compatible accounts",
+        "服务端错误，稍后重试"
+      ],
+      "asset": ""
+    },
+    {
+      "service": "voice",
+      "status": "ok",
+      "latency_ms": 542,
+      "detail": "FunAudioLLM/CosyVoice2-0.5B · FunAudioLLM/CosyVoice2-0.5B:claire · 51.9 KB · 542ms",
+      "notes": [
+        "已保存：data/probe/probe_voice_20261126_202701.mp3",
+        "trace: ti_2n09bexgd4vew2snbc"
+      ],
+      "asset": "data/probe/probe_voice_20261126_202701.mp3"
+    },
+    {
+      "service": "search",
+      "status": "ok",
+      "latency_ms": 253,
+      "detail": "返回 3 条结果",
+      "notes": [
+        "1. 互动故事:对传统小说的全新阐述_文字",
+        "2. 视频图片小说: 视觉与故事的完美融合-挺固游戏网",
+        "3. 热门视觉小说单机游戏:探索新领域_新浪科技_新浪网"
+      ],
+      "asset": ""
+    }
+  ]
+}

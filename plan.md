@@ -1429,16 +1429,18 @@ data: {"code":"MODEL_TIMEOUT","message":"主模型超时","hint":"请检查网�
 
 **P0 骨架与探针**
 
-- [ ] 初始化目录、`.gitignore`、`.env.example`、`requirements.txt`（空 + 注释）；
-- [ ] `run.py`：参数解析、端口、`--mock`、打开浏览器提示；
-- [ ] `app/server.py`：静态服务 + `/api/health` + 错误封装；
-- [ ] `studio/llm/protocols.py` + `client.py`：Anthropic/OpenAI/自动识别/重试/脱敏；
-- [ ] `scripts/probe_models.py`：文本/图片/语音/搜索四类最小探针；
-- [ ] 探针验证 `thinking` 开关与 `temperature` 是否生效，确定 `MAIN_THINKING` 默认值；
-- [ ] `studio/llm/mock.py`：确定性 Mock，按角色返回固定 JSON；
-- [ ] `web/index.html` + 基础 CSS + 路由壳；
-- [ ] 首条测试：端点构造、错误分类、`.env` 解析；
-- [ ] **验收**：`python run.py --mock` 打开首页；探针文档记录协议结论。
+- [x] 初始化目录、`.gitignore`、`.env.example`、`requirements.txt`（空 + 注释）；
+- [x] `run.py`：参数解析、端口、`--mock`、打开浏览器提示；
+- [x] `app/server.py`：静态服务 + `/api/health` + 错误封装；
+- [x] `studio/llm/protocols.py` + `client.py`：Anthropic/OpenAI/自动识别/重试/脱敏；
+- [x] `scripts/probe_models.py`：文本/图片/语音/搜索四类最小探针；
+- [x] 探针验证 `thinking` 开关；`temperature=0.0` 调用成功（分布对照留到 P1），确定 `MAIN_THINKING=off` 默认值；
+- [x] `studio/llm/mock.py`：确定性 Mock（P0 为通用响应队列，角色级 Mock 随 P1 扩展）；
+- [x] `web/index.html` + 基础 CSS + 路由壳；
+- [x] 首条测试：端点构造、错误分类、`.env` 解析（共 67 项全绿）；
+- [x] **验收**：`python run.py --mock` 打开首页；探针文档记录协议结论。
+
+> **P0 状态（2026-11-26）**：已完成。主模型（Anthropic 协议、`thinking` 被接受、`temperature=0.0` 调用成功）、语音、搜索探针通过；图像服务返回上游 `No available compatible accounts`，已记录在 `docs/verification/probe.md`，客户端协议与错误链路无异常。Mock 模式与 67 项测试通过。
 
 **P1 Skill 与文本流水线**
 

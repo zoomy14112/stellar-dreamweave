@@ -1,0 +1,41 @@
+:root {
+  --paper: #f6f1e7;
+  --paper-2: #efe7d8;
+  --surface: #fffdf8;
+  --ink: #1c1916;
+  --ink-soft: #4a423a;
+  --muted: #7c7265;
+  --line: rgba(28, 25, 22, 0.12);
+  --line-strong: rgba(28, 25, 22, 0.2);
+  --night: #171512;
+  --night-2: #221e19;
+  --vermilion: #b23a2b;
+  --vermilion-soft: #c75a48;
+  --gold: #b8893b;
+  --gold-soft: #d7b06a;
+  --jade: #3f6b5a;
+  --danger: #a33a2d;
+  --success: #3f6b5a;
+
+  --radius-sm: 10px;
+  --radius-md: 16px;
+  --radius-lg: 22px;
+  --radius-xl: 32px;
+  --shadow-sm: 0 2px 10px rgba(28, 25, 22, 0.05);
+  --shadow-md: 0 18px 50px rgba(28, 25, 22, 0.09);
+  --shadow-lg: 0 30px 90px rgba(28, 25, 22, 0.16);
+
+  --font-serif: "Noto Serif SC", "Source Han Serif SC", "Songti SC", "STSong", "SimSun", serif;
+  --font-sans: "Noto Sans SC", "Source Han Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "SFMono-Regular", "Cascadia Code", "JetBrains Mono", Consolas, "Liberation Mono", monospace;
+
+  --step-1: 4px;
+  --step-2: 8px;
+  --step-3: 12px;
+  --step-4: 16px;
+  --step-5: 24px;
+  --step-6: 32px;
+  --step-7: 48px;
+  --step-8: 64px;
+  --step-9: 96px;
+}

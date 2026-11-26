@@ -1,5 +1,7 @@
 # 本地密钥，禁止提交
 .env
+.env.*
+!.env.example
 
 # Python 缓存
 __pycache__/
@@ -11,3 +13,13 @@ test/
 
 # 课程要求
 requirements/
+
+# 运行期数据
+data/projects/*
+!data/projects/.gitkeep
+data/probe/
+data/trash/
+
+# 工具缓存
+.pytest_cache/
+.coverage

@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="星辰织影标记">
+  <defs>
+    <linearGradient id="mark-gradient" x1="8" y1="8" x2="56" y2="56" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#d7b06a"/>
+      <stop offset="0.55" stop-color="#b8893b"/>
+      <stop offset="1" stop-color="#b23a2b"/>
+    </linearGradient>
+  </defs>
+  <path d="M32 4l4.8 23.2L60 32l-23.2 4.8L32 60l-4.8-23.2L4 32l23.2-4.8L32 4z" fill="url(#mark-gradient)"/>
+  <path d="M10 48c12-3 19-10 22-24 3 14 10 21 22 24" fill="none" stroke="#fffdf8" stroke-opacity="0.55" stroke-width="1.6" stroke-linecap="round"/>
+  <path d="M10 16c12 3 19 10 22 24 3-14 10-21 22-24" fill="none" stroke="#fffdf8" stroke-opacity="0.28" stroke-width="1.2" stroke-linecap="round"/>
+  <circle cx="32" cy="32" r="3.2" fill="#fffdf8" fill-opacity="0.92"/>
+</svg>

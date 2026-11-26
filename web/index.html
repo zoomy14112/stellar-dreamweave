@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>星辰织影 · Stellar Dreamweave</title>
+  <meta name="description" content="从一句愿望，到一部可以玩的视觉小说。">
+  <meta name="color-scheme" content="light">
+  <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/tokens.css">
+  <link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+  <div class="page">
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="星辰织影首页">
+        <img class="brand__mark" src="/assets/mark.svg" alt="" width="36" height="36">
+        <span class="brand__text">
+          <strong>星辰织影</strong>
+          <small>Stellar Dreamweave</small>
+        </span>
+      </a>
+      <div class="topbar__meta">
+        <span class="pill pill--phase">P0 · 骨架</span>
+        <span class="pill pill--status" id="status-pill" data-state="loading">
+          <span class="dot" aria-hidden="true"></span>
+          <span id="status-text">连接后端…</span>
+        </span>
+      </div>
+    </header>
+
+    <main>
+      <section class="hero" aria-labelledby="hero-title">
+        <div class="hero__copy">
+          <p class="eyebrow">AUTOMATED VISUAL NOVEL STUDIO</p>
+          <h1 id="hero-title">从一句愿望，<br><em>织</em>成一部可以玩的视觉小说。</h1>
+          <p class="hero__lead">
+            六位角色分工协作：预处理、编剧、监督、导演、作画、配音。
+            你只需要给出起点，剩下的交给星辰织影。
+          </p>
+          <div class="hero__actions">
+            <button class="btn btn--primary" type="button" data-mode="wish">开始许愿</button>
+            <button class="btn btn--ghost" type="button" data-scroll="#status">查看 P0 状态</button>
+          </div>
+          <dl class="hero__stats">
+            <div>
+              <dt>三种模式</dt>
+              <dd>许愿 · 续写 · 视觉小说</dd>
+            </div>
+            <div>
+              <dt>六个 Skill</dt>
+              <dd>分工、记忆与证据化监督</dd>
+            </div>
+            <div>
+              <dt>本地优先</dt>
+              <dd>密钥只在后端</dd>
+            </div>
+          </dl>
+        </div>
+        <div class="hero__visual">
+          <img src="/assets/hero-weave.svg" alt="星轨与织线的抽象图形" width="560" height="560">
+          <div class="hero__caption">
+            <span>以星辰为线</span>
+            <span>织故事之影</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="modes" aria-labelledby="modes-title">
+        <div class="section-head">
+          <div>
+            <p class="eyebrow">THREE WAYS TO BEGIN</p>
+            <h2 id="modes-title">三种创作方式</h2>
+          </div>
+          <p class="section-head__note">P0 先交付骨架与探针；三种模式将在 P1–P3 依次点亮。</p>
+        </div>
+
+        <div class="mode-grid">
+          <article class="mode-card">
+            <div class="mode-card__top">
+              <span class="mode-card__icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 3l1.7 6.3L20 11l-6.3 1.7L12 19l-1.7-6.3L4 11l6.3-1.7L12 3z"/>
+                  <path d="M19 3v3M17.5 4.5h3"/>
+                </svg>
+              </span>
+              <span class="tag tag--p1">P1</span>
+            </div>
+            <h3>许愿式创作</h3>
+            <p>一句愿望，扩写成结构完整、人物一致的纯文本小说。</p>
+            <button class="mode-card__action" type="button" data-mode="wish" aria-disabled="true">即将开放</button>
+          </article>
+
+          <article class="mode-card">
+            <div class="mode-card__top">
+              <span class="mode-card__icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/>
+                  <path d="M6.5 3H20v18H6.5A2.5 2.5 0 0 1 4 18.5v-13A2.5 2.5 0 0 1 6.5 3z"/>
+                  <path d="M9 7h7M9 11h5"/>
+                </svg>
+              </span>
+              <span class="tag tag--p2">P2</span>
+            </div>
+            <h3>残篇续写</h3>
+            <p>保留你的原文与笔触，把未完成的残篇续成完整故事。</p>
+            <button class="mode-card__action" type="button" data-mode="continue" aria-disabled="true">即将开放</button>
+          </article>
+
+          <article class="mode-card">
+            <div class="mode-card__top">
+              <span class="mode-card__icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="3" y="4" width="18" height="16" rx="2"/>
+                  <path d="M10 9l5 3-5 3V9z"/>
+                </svg>
+              </span>
+              <span class="tag tag--p3">P3</span>
+            </div>
+            <h3>视觉小说</h3>
+            <p>把完整小说改编成场景、立绘、配音齐备的 HTML5 视觉小说。</p>
+            <button class="mode-card__action" type="button" data-mode="vn" aria-disabled="true">即将开放</button>
+          </article>
+        </div>
+      </section>
+
+      <section class="status" id="status" aria-labelledby="status-title">
+        <div class="section-head">
+          <div>
+            <p class="eyebrow">P0 BASELINE</p>
+            <h2 id="status-title">骨架与探针</h2>
+          </div>
+          <p class="section-head__note" id="health-note">正在读取后端状态…</p>
+        </div>
+
+        <div class="status-grid">
+          <article class="panel">
+            <h3>后端</h3>
+            <dl class="kv" id="health-list">
+              <div><dt>状态</dt><dd>连接中…</dd></div>
+            </dl>
+          </article>
+
+          <article class="panel">
+            <h3>模型配置</h3>
+            <ul class="config-list" id="config-list">
+              <li><span class="dot dot--muted" aria-hidden="true"></span><span>读取中…</span></li>
+            </ul>
+            <p class="panel__foot">密钥只由后端读取；页面只看到“已配置/未配置”。</p>
+          </article>
+
+          <article class="panel">
+            <h3>P0 验收</h3>
+            <ul class="checklist">
+              <li>前后端分离：<code>web/</code> ↔ <code>app/</code></li>
+              <li>Anthropic / OpenAI 协议适配</li>
+              <li>文本、生图、语音、搜索四类探针</li>
+              <li>Mock 模式可无密钥启动</li>
+              <li>统一错误结构与密钥脱敏</li>
+            </ul>
+            <div class="command">
+              <span>探针</span>
+              <code>python scripts/probe_models.py --dry-run</code>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <section class="next" aria-labelledby="next-title">
+        <div class="next__copy">
+          <p class="eyebrow">NEXT</p>
+          <h2 id="next-title">接下来：把骨架变成真正的创作流水线</h2>
+          <p>P1 接入预处理、编剧与监督；P2 补记忆与澄清；P3 点亮视觉小说。</p>
+        </div>
+        <div class="next__steps" aria-label="后续里程碑">
+          <span><b>P1</b> 文本流水线</span>
+          <span><b>P2</b> 质量闭环</span>
+          <span><b>P3</b> 视觉小说</span>
+        </div>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <span>星辰织影 / Stellar Dreamweave</span>
+      <span>本地优先 · 密钥仅后端持有 · 端口 14112</span>
+    </footer>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="/js/api.js"></script>
+  <script src="/js/app.js"></script>
+</body>
+</html>
