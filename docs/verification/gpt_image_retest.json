@@ -1,0 +1,18 @@
+{
+  "time": "2026-11-26T22:06:35+08:00",
+  "conclusion": "所选探针通过",
+  "results": [
+    {
+      "service": "image",
+      "status": "ok",
+      "latency_ms": 60721,
+      "detail": "gpt · gpt-image-2 · 2003.1 KB · 60721ms",
+      "notes": [
+        "provider：gpt",
+        "尝试：gpt: 200 OK",
+        "已保存：data/probe/probe_image_20261126_220635.png"
+      ],
+      "asset": "data/probe/probe_image_20261126_220635.png"
+    }
+  ]
+}

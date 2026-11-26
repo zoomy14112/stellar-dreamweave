@@ -74,6 +74,23 @@ drafts/rejected/              被拒草稿
 - 四类服务探针脚本与报告（`docs/verification/probe.md`）；
 - 路径沙箱、统一错误结构、CSP 安全头。
 
+### 图像模型试换（2026-11-26）
+
+- `gpt-image-1.5`：404，服务端说该模型未绑定任何账号；
+- `gpt-image-2.5-flare`：503 `upstream failed`；
+- `gpt-image-2.5-sunburst`：503 `No available compatible accounts`；
+- `gpt-image-2`：**已多次成功**；2026-11-26 21:26 四类完整探针通过（1.86 MB / 60.6s，金色星形图有效）；此前曾有 502/503，按“账户池间歇可用”管理。
+
+默认已切到 **`gpt-image-2`**；当前通道可用，但 P3 仍保留重试与占位图兜底。完整记录见 `docs/verification/image_model_trials.md`。
+
+### 生图双备案（适配层已接入，作画流程待 P3）
+
+- **现有 GPT 通道保留为主用**：`IMAGE_*` 配置与 `gpt-image-2` 行为不变；2026-11-26 复测通过（2.0 MB / 60.7s）；
+- **火山方舟 Ark 作为可切换备用**：使用独立 `ARK_*`，不覆盖 GPT；参数为 `watermark=false`、`background`、`output_format=png`，不发送 `quality`/`n`；
+- **统一 `ImageRouter`**：主用失败按策略回退一次；两条都失败时返回占位 SVG，视觉小说构建不中断；内容审核/参数错误不回退、不伪装成缺图；
+- **当前阻塞**：方舟真实调用返回 401 `The API key format is incorrect`；`.env` 里的值很可能是 Key 名称而不是 Key 值，需换成控制台完整 Key 值后再做真实出图验收（Mock 合同测试已通过）；
+- 详细契约、能力矩阵、回退规则、实现与验证记录见 [docs/image_providers.md](docs/image_providers.md)。
+
 ## 常用命令
 
 ```bash
@@ -95,7 +112,7 @@ python tests/run_all.py
 
 ## 测试
 
-当前 **131 项**测试：P0 的 `.env`/协议/JSON/沙箱/服务器/客户端，P1 的 Skill 加载、参数映射、JSON Schema、上下文裁剪、项目持久化、确定性校验、Mock 全流程与工具循环，以及 P2 的澄清、设定变更、画像预设、制作人对话与检查器 API。
+当前 **152 项**测试：P0 的 `.env`/协议/JSON/沙箱/服务器/客户端，P1 的 Skill 加载、参数映射、JSON Schema、上下文裁剪、项目持久化、确定性校验、Mock 全流程与工具循环，P2 的澄清、设定变更、画像预设、制作人对话与检查器 API，以及生图双 provider 的合同、回退与占位测试。
 
 ## 目录
 
@@ -115,7 +132,8 @@ scripts/               探针、许愿 CLI、制作人对话、后续打包
 tests/                 单元与集成测试
 data/projects/         运行期项目（git 忽略）
 data/profiles/         默认画像与三种预设
-docs/verification/     探针与验收记录
+docs/verification/     探针、图像试换与验收记录
+docs/image_providers.md 生图双备案设计、实现与验证记录
 ```
 
 ## 配置
@@ -127,7 +145,9 @@ docs/verification/     探针与验收记录
 | `MAIN_API_URL` / `MAIN_API_KEY` / `MAIN_MODEL` | 主模型 |
 | `MAIN_PROTOCOL` | `auto` / `anthropic` / `openai` |
 | `MAIN_THINKING` | `off`（默认，保证 temperature 生效）/ `auto` / `on` |
-| `IMAGE_*` | 生图模型 |
+| `IMAGE_*` | 生图模型（当前默认 `gpt-image-2`） |
+| `IMAGE_PROVIDER` / `IMAGE_FALLBACK_PROVIDER` | 生图主用/备用（主用默认 `gpt`，备用按需 `ark`；`none` 关闭备用） |
+| `ARK_*` | 方舟备用通道：Key、Model、尺寸、水印、输出格式、背景 |
 | `VOICE_*` | 语音模型（CosyVoice2 / MOSS） |
 | `SEARCH_*` | 博查搜索 |
 | `APP_HOST` / `APP_PORT` | 监听地址与端口（默认 14112） |
@@ -138,7 +158,8 @@ docs/verification/     探针与验收记录
 - 用户决策的**自动执行/恢复**（force accept、手动编辑后继续）留到 P4；P2 先做决策留痕与暂停；
 - 制作人对话目前只读，不会修改项目文件；
 - `direct` / `illustrate` / `voice` 三个 Skill 已文件化，但尚未接入运行时；
-- 图像服务上游账户池当前不可用，P3 前需要恢复或换通道。
+- 图像服务当前可用（`gpt-image-2` 复测通过，2.0 MB / 60.7s）；历史上有间歇 502/503，P3 仍保留重试与占位图兜底。
+- 生图双备案适配层已接入：GPT 主用保留、方舟 Ark 备用、占位兜底；方舟真实出图待有效 Key 值；作画流程在 P3 接入（见 `docs/image_providers.md`）。
 
 ## 后续
 

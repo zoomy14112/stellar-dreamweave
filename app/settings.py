@@ -90,6 +90,17 @@ def _as_choice(env: MutableMapping[str, str], name: str, default: str, choices: 
     return value
 
 
+def _as_bool(env: MutableMapping[str, str], name: str, default: bool) -> bool:
+    raw = str(env.get(name, "")).strip().lower()
+    if not raw:
+        return default
+    if raw in {"1", "true", "yes", "on"}:
+        return True
+    if raw in {"0", "false", "no", "off"}:
+        return False
+    raise ConfigError(f"{name} 必须是 true/false，当前为 {raw!r}")
+
+
 @dataclass(frozen=True)
 class Settings:
     """一次进程启动时的配置快照。密钥字段不进入 repr。"""
@@ -111,6 +122,19 @@ class Settings:
     image_size: str = "1024x1024"
     image_quality: str = "medium"
     image_timeout: int = 240
+    image_provider: str = "gpt"
+    image_fallback_provider: str = "none"
+    image_fallback_policy: str = "availability"
+    image_placeholder_on_failure: bool = True
+
+    ark_api_url: str = "https://ark.cn-beijing.volces.com/api/v3"
+    ark_api_key: str = field(default="", repr=False)
+    ark_model: str = "doubao-seedream-5-5-261028"
+    ark_size: str = "2048x1152"
+    ark_timeout: int = 240
+    ark_watermark: bool = False
+    ark_output_format: str = "png"
+    ark_background: str = "auto"
 
     voice_api_url: str = ""
     voice_api_key: str = field(default="", repr=False)
@@ -158,11 +182,13 @@ class Settings:
 
         main_timeout = _as_int(env, "MAIN_TIMEOUT", 180)
         image_timeout = _as_int(env, "IMAGE_TIMEOUT", 240)
+        ark_timeout = _as_int(env, "ARK_TIMEOUT", 240)
         voice_timeout = _as_int(env, "VOICE_TIMEOUT", 180)
         search_timeout = _as_int(env, "SEARCH_TIMEOUT", 30)
         for name, value in (
             ("MAIN_TIMEOUT", main_timeout),
             ("IMAGE_TIMEOUT", image_timeout),
+            ("ARK_TIMEOUT", ark_timeout),
             ("VOICE_TIMEOUT", voice_timeout),
             ("SEARCH_TIMEOUT", search_timeout),
         ):
@@ -184,6 +210,24 @@ class Settings:
             image_size=get("IMAGE_SIZE", "1024x1024"),
             image_quality=get("IMAGE_QUALITY", "medium"),
             image_timeout=image_timeout,
+            image_provider=_as_choice(env, "IMAGE_PROVIDER", "gpt", {"gpt", "ark"}),
+            image_fallback_provider=_as_choice(
+                env, "IMAGE_FALLBACK_PROVIDER", "none", {"none", "gpt", "ark"}
+            ),
+            image_fallback_policy=_as_choice(
+                env, "IMAGE_FALLBACK_POLICY", "availability", {"none", "availability"}
+            ),
+            image_placeholder_on_failure=_as_bool(env, "IMAGE_PLACEHOLDER_ON_FAILURE", True),
+            ark_api_url=get("ARK_API_URL", "https://ark.cn-beijing.volces.com/api/v3").rstrip("/"),
+            ark_api_key=get_key("ARK_API_KEY"),
+            ark_model=get("ARK_MODEL", "doubao-seedream-5-5-261028"),
+            ark_size=get("ARK_SIZE", "2048x1152"),
+            ark_timeout=ark_timeout,
+            ark_watermark=_as_bool(env, "ARK_WATERMARK", False),
+            ark_output_format=_as_choice(env, "ARK_OUTPUT_FORMAT", "png", {"png", "jpeg"}),
+            ark_background=_as_choice(
+                env, "ARK_BACKGROUND", "auto", {"auto", "transparent", "opaque"}
+            ),
             voice_api_url=get("VOICE_API_URL").rstrip("/"),
             voice_api_key=get_key("VOICE_API_KEY"),
             voice_model_1=get("VOICE_MODEL_1"),
@@ -215,11 +259,25 @@ class Settings:
             ),
             "image": self._service(
                 "图像模型",
-                configured=bool(self.image_api_url and self.image_api_key and self.image_model),
-                api_url=self.image_api_url,
-                model=self.image_model or None,
-                size=self.image_size,
-                quality=self.image_quality,
+                configured=bool(
+                    (self.image_api_url and self.image_api_key and self.image_model)
+                    if self.image_provider == "gpt"
+                    else (self.ark_api_url and self.ark_api_key and self.ark_model)
+                ),
+                api_url=(
+                    self.image_api_url if self.image_provider == "gpt" else self.ark_api_url
+                ),
+                model=(
+                    self.image_model if self.image_provider == "gpt" else self.ark_model
+                ) or None,
+                provider=self.image_provider,
+                fallback_provider=self.image_fallback_provider,
+                fallback_policy=self.image_fallback_policy,
+                placeholder_on_failure=self.image_placeholder_on_failure,
+                gpt_configured=bool(self.image_api_url and self.image_api_key and self.image_model),
+                ark_configured=bool(self.ark_api_url and self.ark_api_key and self.ark_model),
+                size=self.image_size if self.image_provider == "gpt" else self.ark_size,
+                quality=self.image_quality if self.image_provider == "gpt" else None,
             ),
             "voice": self._service(
                 "语音模型",
@@ -250,12 +308,25 @@ class Settings:
             missing.append("MAIN_API_KEY")
         if not self.main_model:
             missing.append("MAIN_MODEL")
-        if not self.image_api_url:
-            missing.append("IMAGE_API_URL")
-        if not self.image_api_key:
-            missing.append("IMAGE_API_KEY")
-        if not self.image_model:
-            missing.append("IMAGE_MODEL")
+        fallback_enabled = self.image_fallback_policy != "none"
+        if self.image_provider == "gpt" or (
+            fallback_enabled and self.image_fallback_provider == "gpt"
+        ):
+            if not self.image_api_url:
+                missing.append("IMAGE_API_URL")
+            if not self.image_api_key:
+                missing.append("IMAGE_API_KEY")
+            if not self.image_model:
+                missing.append("IMAGE_MODEL")
+        if self.image_provider == "ark" or (
+            fallback_enabled and self.image_fallback_provider == "ark"
+        ):
+            if not self.ark_api_url:
+                missing.append("ARK_API_URL")
+            if not self.ark_api_key:
+                missing.append("ARK_API_KEY")
+            if not self.ark_model:
+                missing.append("ARK_MODEL")
         if not self.voice_api_url:
             missing.append("VOICE_API_URL")
         if not self.voice_api_key:

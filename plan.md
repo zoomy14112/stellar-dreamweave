@@ -83,12 +83,13 @@
 | R18 | 场景化对话测试集，覆盖行为/技术/压力面（课程） | 19 个场景，自动执行并生成报告 | `docs/scenario_test_report.md` |
 | R19 | 至少 4 名真实用户试用，留下反馈（课程） | 用户测试脚本、同意说明、SUS + 开放问题记录 | `docs/user_testing.md` |
 | R20 | 截止 2026-12-31 24:00；报告按五段结构（课程） | 实施冻结后写报告；见 §13.2 | 提交前检查单 |
+| R21 | 生图双备案：保留现有 GPT 通道，提供方舟 Ark 预案（用户补充） | GPT 保持默认；方舟可切换；两条都失败用占位图；统一 provider 接口 | `docs/image_providers.md` + 适配层测试 |
 
 ### 1.2 范围边界（MoSCoW）
 
 | 级别 | 内容 |
 |---|---|
-| **Must** | 三种模式；六个 Skill；Web 前后端分离；参数滑杆；风格；设置/`.env` 导入；监督闭环；工具调用；搜索；项目持久化；视觉小说离线可玩；README；自动化测试；场景测试；4 人用户测试 |
+| **Must** | 三种模式；六个 Skill；Web 前后端分离；参数滑杆；风格；设置/`.env` 导入；监督闭环；工具调用；搜索；项目持久化；视觉小说离线可玩；README；自动化测试；场景测试；4 人用户测试；**生图双备案（GPT 保留 + 方舟预案 + 占位兜底）** |
 | **Should** | 断点续跑/取消；成本与调用统计；上下文检查器；技能库页面；来源面板；质量报告前后对比；用户画像预设；单文件视觉小说导出 |
 | **Could** | 导演组「深度围读」多轮对话；双监督（设定监督 + 文风监督）；视觉小说轻量选择支；背景音乐；多方案续写；视觉模型审图；英文界面 |
 | **Won't（本阶段）** | 模型训练/微调；视频生成；云端多用户/鉴权；应用商店发布；实时协作；Windows exe 与实验报告（延后，见 §13） |
@@ -111,6 +112,7 @@
 | D10 | 默认视觉小说规格 | 全量 / 标准 / 预览 | **标准档默认，可升可降** | 控制生图与 TTS 成本；课程演示足够 |
 | D11 | 搜索源 | 多源聚合 / 博查 | **博查为主，可插拔** | `.env` 已提供；前次任务已验证响应结构 |
 | D12 | 部署形态 | 云端 / 本地 | **本地单用户** | 符合课程场景；密钥与作品留在本机 |
+| D13 | 生图双备案 | 单 provider / 双 provider | **GPT 主用保留 + 方舟 Ark 备用 + 占位兜底** | 现有 GPT 通道不回归；方舟预案降低单点依赖；统一 `ImageRouter` 便于切换 |
 
 ### 1.4 与先修任务的衔接
 
@@ -277,6 +279,7 @@ FinalTask/
 > 各 Python 包目录均含 `__init__.py`（图中省略）；运行环境 Python 3.10+，默认零第三方依赖，PDF 抽文本为可选增强。  
 > **P1 实际新增**：`studio/skills_loader.py`、`studio/contracts.py`、`studio/params.py`、`studio/schema.py`、`studio/logging.py`、`studio/ids.py`、`studio/llm/backend.py`、`studio/tools/registry.py`、`studio/pipeline/quality.py`、`scripts/run_wish.py`、`docs/verification/p1_mock.md`。  
 > **P2 实际新增**：`studio/memory/canon.py`、`studio/memory/clarification.py`、`studio/memory/chat.py`、`studio/agents/producer.py`、`app/routes/projects.py`、`scripts/chat_project.py`、`web/inspect.html`、`web/css/inspect.css`、`web/js/inspect.js`、`data/profiles/presets.json`、`docs/verification/p2_memory.md`。  
+> **P3 生图双备案预案**：保留 `studio/tools/image.py` 的 GPT 兼容行为；P3 拆出 `ImageRouter`、方舟 adapter、占位 provider；配置与回退策略见 `docs/image_providers.md`。  
 > 课程提供的 `test/`、`requirements/` 与本地 `.env` 已在 `.gitignore` 中排除；我们自建的测试放在 `tests/`，避免被误忽略。
 
 ### 2.4 运行时拓扑与并发
@@ -483,7 +486,7 @@ schema: schema.json
 2. 为每个角色建立固定外观片段：发型、发色、瞳色、服装、配饰、体型、年龄感；跨图复用，不每次重写。
 3. 场景去重：把剧本场景映射到最小背景集合（如「客栈大堂·夜」「客栈客房·夜」），复用背景。
 4. 生成提示词：主体 + 动作/表情 + 环境 + 光线 + 构图 + 景别 + 风格后缀 + 禁止项；默认英文，可切换中文。
-5. 监督先审提示词（与镜头清单/外观卡一致），再调用生图；并发 2，超时 240s，重试 3 次。
+5. 监督先审提示词（与镜头清单/外观卡一致），再通过 `ImageRouter` 调用生图；**GPT 为主用、方舟 Ark 为备用**，失败回退与占位策略见 §5.7；并发 2，超时 240s，重试 3 次。
 6. 校验文件头/尺寸/大小；失败重试；仍失败则用占位 SVG，标记「缺图」，不阻塞整部构建。
 7. 生成清单：资产 ID、提示词、文件、尺寸、状态；支持单资产重试与用户替换。
 
@@ -845,6 +848,19 @@ t(role) = t_min(role) + (t_max(role) - t_min(role)) * d / 100
 - 项目级硬上限（默认）：文本调用 60 次、生图 20 张、TTS 20,000 字符、搜索 20 次；到 80% 警告，到 100% 暂停并让用户决定；
 - 质量报告与成本面板按阶段/角色汇总，便于课程报告引用。
 
+### 5.7 生图双备案：GPT 保留 + 方舟预案
+
+> **实现状态（2026-11-26）**：P3.0 适配层已提前完成；GPT 主用复测通过，方舟真实出图待有效 Key 值；合同/回退/占位测试 17 项，全量 152 项测试全绿。详见 `docs/image_providers.md` §12。
+
+- **主用不变**：现有 GPT 兼容通道（`canvas.api-hub.asia` / `gpt-image-2`）保持默认，`IMAGE_*` 配置与行为不改；
+- **备用可切换**：火山方舟 Ark（Seedream 5.5 等）作为独立 provider，使用 `ARK_*` 配置，不覆盖 GPT；
+- **最后的兜底**：两条通道都失败时生成占位 SVG，视觉小说构建继续，质量报告标记缺图；
+- **统一接口**：`ImageRouter` + `ImageProvider`，Artist 不感知底层 provider；
+- **回退策略**：只对网络/超时/401/403/404/429/5xx 做一次受控回退；400 参数错误/内容审核不回退；记录 `provider`、`fallback_from`、`degraded`；
+- **参数差异**：方舟不发送 `quality`/`n`；立绘显式 `watermark=false`、`background=transparent`、`output_format=png`；GPT 保持原有 payload；
+- **配置**：`IMAGE_PROVIDER`（默认 `gpt`）、`IMAGE_FALLBACK_PROVIDER`、`IMAGE_PLACEHOLDER_ON_FAILURE`、`ARK_*`；缺省时向后兼容；
+- **测试**：两 provider 合同测试、回退/占位测试、GPT 回归；详见 `docs/image_providers.md`。
+
 ---
 
 ## 6. 幻觉对抗与质量保障
@@ -1051,7 +1067,7 @@ data/projects/<id>/
 | `fs.list/read/write` | 项目内文件读写 | 沙箱；原子写；大小上限；备份覆盖 |
 | `import.text/pdf/image` | 导入用户材料 | PDF 文本抽取；图像视觉/OCR/人工描述三级；失败给明确提示 |
 | `search.web` | 博查网页搜索 | 固定端点；缓存；条数上限；来源落库；外部文本清洗 |
-| `image.generate` | 生图 | 并发 2；超时 240s；重试 3；文件校验；缓存 |
+| `image.generate` | 生图 | `ImageRouter`：GPT 主用 + 方舟备用 + 占位兜底；并发 2；超时 240s；重试 3；文件校验；缓存 |
 | `tts.speak` | 语音合成 | 并发 2；超时 180s；重试 3；MP3 校验；缓存 |
 | `validate.rules` | 确定性规则校验 | 只读；返回结构化问题 |
 | `character.spawn` | 导演创建人物 subagent | 仅导演可用；人物卡来自圣经 |
@@ -1337,6 +1353,8 @@ data: {"code":"MODEL_TIMEOUT","message":"主模型超时","hint":"请检查网�
 - 监督打回：注入一个违反人设的草稿 → 定向重写 → 复审通过，轨迹完整；
 - 监督两轮失败 → 暂停 → 用户强制接受 → 质量报告标注；
 - 搜索失败降级、生图 500 重试成功、TTS 空音频重试、JSON 坏格式修复；
+- 生图双 provider 合同：GPT payload 回归；方舟不含 `quality`/`n`、含 `watermark=false`/透明背景；URL/b64 解析；
+- 回退：GPT 503 → 方舟 200；方舟 503 → GPT 200；两者失败 → 占位；内容审核不回退；
 - 断点恢复：中途杀进程 → 重启 → 从检查点继续；
 - 取消：中途取消 → 无残留线程、状态正确；
 - 并发：两个项目排队、项目内写锁；
@@ -1442,7 +1460,8 @@ data: {"code":"MODEL_TIMEOUT","message":"主模型超时","hint":"请检查网�
 - [x] 首条测试：端点构造、错误分类、`.env` 解析（共 67 项全绿）；
 - [x] **验收**：`python run.py --mock` 打开首页；探针文档记录协议结论。
 
-> **P0 状态（2026-11-26）**：已完成。主模型（Anthropic 协议、`thinking` 被接受、`temperature=0.0` 调用成功）、语音、搜索探针通过；图像服务返回上游 `No available compatible accounts`，已记录在 `docs/verification/probe.md`，客户端协议与错误链路无异常。Mock 模式与 67 项测试通过。
+> **P0 状态（2026-11-26）**：已完成。主模型（Anthropic 协议、`thinking` 被接受、`temperature=0.0` 调用成功）、语音、搜索探针通过；图像服务当时返回上游 `No available compatible accounts`，已记录在 `docs/verification/probe.md`，客户端协议与错误链路无异常。Mock 模式与 67 项测试通过。  
+> **图像通道补充（2026-11-26）**：试换 `gpt-image-1.5`（404，模型未开通）、`gpt-image-2.5-flare`（503）、`gpt-image-2`（多次成功；21:26 四类完整探针通过，1.86MB / 60.6s；此前曾有 502/503）。默认 `IMAGE_MODEL` 已切为 `gpt-image-2`，当前通道可用，但按间歇可用保留重试与占位兜底；详见 `docs/verification/image_model_trials.md`。
 
 **P1 Skill 与文本流水线**
 
@@ -1471,13 +1490,16 @@ data: {"code":"MODEL_TIMEOUT","message":"主模型超时","hint":"请检查网�
 
 > **P2 状态（2026-11-26）**：已完成。主动澄清支持默认/用户回答/暂停三种路径；`state/decisions.json` 留痕；C03 设定变更经章节审查后写入圣经；三种用户画像预设；制作人两轮对话写入 `chat.jsonl`；`/inspect.html` 只读检查器与上下文 JSON 导出；**131 项测试全绿**。验收记录见 `docs/verification/p2_memory.md`。用户决策的自动执行/恢复按计划留到 P4。
 
+> **P3.0 生图双备案（2026-11-26，提前完成）**：`ImageRouter` + GPT/Ark/占位三个 provider 已接入；GPT payload 保持原样并复测通过；方舟 adapter 不发送 `quality`/`n`，支持 url/b64、水印/背景/输出格式与重试；回退只对网络/鉴权/限流/5xx 触发一次，内容审核与参数错误不回退；占位 SVG 兜底。新增合同/回退/配置测试 21 项，**全量 152 项全绿**。方舟真实调用当前返回 401 `The API key format is incorrect`，需换控制台完整 Key 值后补做真实出图验收。记录见 `docs/verification/ark_image_probe.md` 与 `docs/verification/gpt_image_retest.md`。
+
 **P3 残篇与视觉小说**
 
 - [ ] 残篇：原文冻结、风格指纹、续写契约、逐字比对；
 - [ ] VN 脚本 schema、校验、场景切分；
 - [ ] 播放器模板：内嵌数据、打字机、存读档、回想、自动、移动端；
 - [ ] 构建器：资源复制、HTML 生成、单文件导出、完整性检查；
-- [ ] 作画工具：生图客户端、缓存、校验、占位、重试；
+- [x] 生图 provider 适配层：`ImageRouter` + GPT 保留 + 方舟 Ark 备用 + 占位/回退 + 合同/回退测试（P3.0 提前完成）；
+- [ ] 作画流程：资产清单、提示词监督、缓存、文件校验、重试与质量报告接入（真实方舟出图待有效 Key）；
 - [ ] 配音工具：选角、清洗、合成、缓存、校验、占位；
 - [ ] 导演：人物 subagent、对话合并、镜头清单；
 - [ ] `pipeline/vn_mode.py` 端到端（Mock 生图/配音）；
@@ -1558,7 +1580,7 @@ P0 协议探针 → LLM 客户端 → 预处理 → 编剧/监督 → 文本流�
 | 模型 JSON 输出不稳定 | 高 | 中 | 提示词 + 提取修复 + 重试 + 简化 schema | 解析失败率 > 10% |
 | 长文上下文溢出/成本高 | 中 | 高 | 分段、摘要、状态、定向重写、预算上限 | token 接近上限 |
 | 监督过度打回/空泛批评 | 中 | 中 | 证据规则、阈值、问题去重、用户闸门 | 连续两轮同问题 |
-| 生图慢/失败/风格不一致 | 高 | 中 | 并发 2、超时、重试、外观卡、背景复用、占位 | 单图 > 240s |
+| 生图慢/失败/风格不一致 | 高 | 中 | 并发 2、超时、重试、外观卡、背景复用、GPT/方舟双 provider 回退、占位 | 单图 > 240s / 主用 5xx |
 | TTS 额度/音色不足 | 中 | 中 | 8 音色复用、关键台词档、缓存、缺音占位 | 429/空音频 |
 | 搜索额度/质量 | 中 | 低 | 缓存、降级、明确标注、限制次数 | 401/空结果 |
 | file:// 播放器被拦截 | 中 | 高 | 内嵌数据、相对资源、无 fetch/CDN、早期真机验证 | 双击空白 |
@@ -1629,7 +1651,19 @@ P0 协议探针 → LLM 客户端 → 预处理 → 编剧/监督 → 文本流�
 | `VISION_MODEL` | 否 | 空 | 可选视觉审查模型 |
 | `IMAGE_API_URL` | 是 | — | 生图服务地址 |
 | `IMAGE_API_KEY` | 是 | — | 生图密钥 |
-| `IMAGE_MODEL` | 是 | `gpt-image-2.5-sunburst` | 生图模型 |
+| `IMAGE_MODEL` | 是 | `gpt-image-2` | GPT 主用模型（账户池间歇可用） |
+| `IMAGE_PROVIDER` | 否 | `gpt` | 生图主 provider：`gpt` / `ark` |
+| `IMAGE_FALLBACK_PROVIDER` | 否 | `none` | 备用 provider：`none` / `ark` / `gpt` |
+| `IMAGE_FALLBACK_POLICY` | 否 | `availability` | `none` / `availability` |
+| `IMAGE_PLACEHOLDER_ON_FAILURE` | 否 | `true` | 两通道失败时返回占位 SVG |
+| `ARK_API_URL` | 否 | `https://ark.cn-beijing.volces.com/api/v3` | 方舟 Ark 地址（预案） |
+| `ARK_API_KEY` | 否 | 空 | 方舟 API Key（预案） |
+| `ARK_MODEL` | 否 | `doubao-seedream-5-5-261028` | 方舟 Model ID/Endpoint ID（以控制台为准） |
+| `ARK_SIZE` | 否 | `2048x1152` | 方舟默认尺寸 |
+| `ARK_TIMEOUT` | 否 | `240` | 方舟超时 |
+| `ARK_WATERMARK` | 否 | `false` | 方舟水印开关 |
+| `ARK_OUTPUT_FORMAT` | 否 | `png` | 方舟输出格式 |
+| `ARK_BACKGROUND` | 否 | `auto` | 方舟背景：`auto/transparent/opaque` |
 | `IMAGE_SIZE` | 否 | `1024x1024` | 默认尺寸 |
 | `IMAGE_QUALITY` | 否 | `medium` | 默认质量 |
 | `IMAGE_TIMEOUT` | 否 | `240` | 生图超时 |

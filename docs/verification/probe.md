@@ -1,23 +1,23 @@
 # 模型服务探针记录
 
-- 时间：2026-11-26T20:27:01+08:00
+- 时间：2026-11-26T21:26:43+08:00
 - 项目：星辰织影 / Stellar Dreamweave
-- 结果：**存在失败项**
-- 失败：1 · 跳过：0
+- 结果：**所选探针通过**
+- 失败：0 · 跳过：0
 
 | 服务 | 状态 | 延迟 | 说明 |
 |---|---|---:|---|
-| 主模型 | ok | 721ms | anthropic · deepseek-flash · 721ms · tokens 21/2 |
-| 图像模型 | fail | 0ms | 生图失败 |
-| 语音模型 | ok | 542ms | FunAudioLLM/CosyVoice2-0.5B · FunAudioLLM/CosyVoice2-0.5B:claire · 51.9 KB · 542ms |
-| 网络搜索 | ok | 253ms | 返回 3 条结果 |
+| 主模型 | ok | 934ms | anthropic · deepseek-flash · 934ms · tokens 21/2 |
+| 图像模型 | ok | 60647ms | gpt-image-2 · 1857.0 KB · 60647ms |
+| 语音模型 | ok | 595ms | FunAudioLLM/CosyVoice2-0.5B · FunAudioLLM/CosyVoice2-0.5B:claire · 53.5 KB · 595ms |
+| 网络搜索 | ok | 269ms | 返回 3 条结果 |
 
 ## 配置快照
 
 | 服务 | 配置 | 模型 | 端点 |
 |---|---|---|---|
 | 主模型 | 是 | deepseek-flash | https://api.deepseek.com/anthropic/v1/messages |
-| 图像模型 | 是 | gpt-image-2.5-sunburst | https://canvas.api-hub.asia/v1/images/generations |
+| 图像模型 | 是 | gpt-image-2 | https://canvas.api-hub.asia/v1/images/generations |
 | 语音模型 | 是 | FunAudioLLM/CosyVoice2-0.5B | https://api.siliconflow.cn/v1/audio/speech |
 | 网络搜索 | 是 | bocha | https://api.bochaai.com/v1/web-search |
 
@@ -26,24 +26,24 @@
 ### 主模型
 
 - 状态：`ok`
-- 说明：anthropic · deepseek-flash · 721ms · tokens 21/2
+- 说明：anthropic · deepseek-flash · 934ms · tokens 21/2
 - thinking 字段已被端点接受
 - 响应预览：pong
 
 ### 图像模型
 
-- 状态：`fail`
-- 说明：生图失败
-- SERVER_ERROR: No available compatible accounts
-- 服务端错误，稍后重试
+- 状态：`ok`
+- 说明：gpt-image-2 · 1857.0 KB · 60647ms
+- 产物：`data/probe/probe_image_20261126_212643.png`
+- 已保存：data/probe/probe_image_20261126_212643.png
 
 ### 语音模型
 
 - 状态：`ok`
-- 说明：FunAudioLLM/CosyVoice2-0.5B · FunAudioLLM/CosyVoice2-0.5B:claire · 51.9 KB · 542ms
-- 产物：`data/probe/probe_voice_20261126_202701.mp3`
-- 已保存：data/probe/probe_voice_20261126_202701.mp3
-- trace: ti_2n09bexgd4vew2snbc
+- 说明：FunAudioLLM/CosyVoice2-0.5B · FunAudioLLM/CosyVoice2-0.5B:claire · 53.5 KB · 595ms
+- 产物：`data/probe/probe_voice_20261126_212643.mp3`
+- 已保存：data/probe/probe_voice_20261126_212643.mp3
+- trace: ti_jdgw7xivj2qa54u9n2
 
 ### 网络搜索
 
@@ -56,11 +56,3 @@
 ## 主模型结论
 
 本次探针确认：主模型端点可达，且显式 `thinking` 字段被接受；`temperature=0.0` 的调用成功。
-
-## 图像服务备注
-
-本次图像探针失败，服务端返回 `No available compatible accounts`。这是上游账户池/配额问题，不是客户端协议错误；可稍后重试：
-
-```bash
-python scripts/probe_models.py --only image --yes
-```

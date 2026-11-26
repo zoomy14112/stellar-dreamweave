@@ -99,6 +99,95 @@ class SettingsTests(unittest.TestCase):
         self.assertNotIn("search-secret-123456", dumped)
         self.assertEqual(settings.missing(), [])
 
+    def test_ark_provider_and_fallback_config(self) -> None:
+        settings = self._settings(
+            "\n".join(
+                [
+                    "MAIN_API_URL=https://api.deepseek.com/anthropic/",
+                    "MAIN_API_KEY=sk-test-secret-123456",
+                    "MAIN_MODEL=deepseek-flash",
+                    "IMAGE_PROVIDER=ark",
+                    "IMAGE_FALLBACK_PROVIDER=gpt",
+                    "IMAGE_FALLBACK_POLICY=availability",
+                    "IMAGE_API_URL=https://image.example/v1",
+                    "IMAGE_API_KEY=image-secret-123456",
+                    "IMAGE_MODEL=gpt-image-2",
+                    "ARK_API_URL=https://ark.example/api/v3",
+                    "ARK_API_KEY=ark-secret-123456",
+                    "ARK_MODEL=doubao-seedream-5-5-261028",
+                    "ARK_SIZE=2048x1152",
+                    "ARK_WATERMARK=false",
+                    "ARK_OUTPUT_FORMAT=png",
+                    "ARK_BACKGROUND=auto",
+                    "VOICE_API_URL=https://voice.example/v1/audio/speech",
+                    "VOICE_API_KEY=voice-secret-123456",
+                    "VOICE_MODEL_1=tts-model",
+                ]
+            )
+        )
+        image = settings.public()["image"]
+        self.assertEqual(image["provider"], "ark")
+        self.assertTrue(image["configured"])
+        self.assertTrue(image["gpt_configured"])
+        self.assertTrue(image["ark_configured"])
+        self.assertEqual(image["model"], "doubao-seedream-5-5-261028")
+        self.assertEqual(image["size"], "2048x1152")
+        self.assertEqual(image["fallback_provider"], "gpt")
+        self.assertEqual(settings.missing(), [])
+        dumped = repr(settings) + str(settings.public())
+        self.assertNotIn("ark-secret-123456", dumped)
+        self.assertNotIn("image-secret-123456", dumped)
+
+    def test_ark_fallback_without_key_is_reported_missing(self) -> None:
+        settings = self._settings(
+            "\n".join(
+                [
+                    "MAIN_API_URL=https://api.deepseek.com/anthropic/",
+                    "MAIN_API_KEY=sk-test-secret-123456",
+                    "MAIN_MODEL=deepseek-flash",
+                    "IMAGE_API_URL=https://image.example/v1",
+                    "IMAGE_API_KEY=image-secret-123456",
+                    "IMAGE_MODEL=gpt-image-2",
+                    "IMAGE_FALLBACK_PROVIDER=ark",
+                    "VOICE_API_URL=https://voice.example/v1/audio/speech",
+                    "VOICE_API_KEY=voice-secret-123456",
+                    "VOICE_MODEL_1=tts-model",
+                ]
+            )
+        )
+        self.assertTrue(settings.public()["image"]["configured"])
+        self.assertFalse(settings.public()["image"]["ark_configured"])
+        self.assertIn("ARK_API_KEY", settings.missing())
+
+    def test_disabled_fallback_does_not_require_key(self) -> None:
+        settings = self._settings(
+            "\n".join(
+                [
+                    "MAIN_API_URL=https://api.deepseek.com/anthropic/",
+                    "MAIN_API_KEY=sk-test-secret-123456",
+                    "MAIN_MODEL=deepseek-flash",
+                    "IMAGE_API_URL=https://image.example/v1",
+                    "IMAGE_API_KEY=image-secret-123456",
+                    "IMAGE_MODEL=gpt-image-2",
+                    "IMAGE_FALLBACK_PROVIDER=ark",
+                    "IMAGE_FALLBACK_POLICY=none",
+                    "VOICE_API_URL=https://voice.example/v1/audio/speech",
+                    "VOICE_API_KEY=voice-secret-123456",
+                    "VOICE_MODEL_1=tts-model",
+                ]
+            )
+        )
+        self.assertNotIn("ARK_API_KEY", settings.missing())
+        self.assertTrue(settings.public()["image"]["configured"])
+
+    def test_invalid_image_choice_rejected(self) -> None:
+        with self.assertRaises(ConfigError):
+            self._settings("IMAGE_PROVIDER=doubao\n")
+        with self.assertRaises(ConfigError):
+            self._settings("IMAGE_FALLBACK_POLICY=always\n")
+        with self.assertRaises(ConfigError):
+            self._settings("ARK_WATERMARK=maybe\n")
+
     def test_invalid_port(self) -> None:
         with self.assertRaises(ConfigError):
             self._settings("APP_PORT=70000\n")

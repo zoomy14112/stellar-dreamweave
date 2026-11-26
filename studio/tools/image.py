@@ -7,8 +7,9 @@ from __future__ import annotations
 
 import base64
 import binascii
+import json
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Mapping
 
 from studio.llm.protocols import classify_http_error, images_endpoint
@@ -23,6 +24,9 @@ from studio.net import (
 )
 
 
+FALLBACK_STATUSES = {0, 401, 403, 404, 408, 409, 425, 429, 500, 502, 503, 504}
+
+
 class ImageError(RuntimeError):
     def __init__(
         self,
@@ -31,12 +35,20 @@ class ImageError(RuntimeError):
         *,
         status: int = 0,
         hint: str | None = None,
+        provider: str = "gpt",
+        provider_code: str = "",
+        fallback_eligible: bool | None = None,
     ) -> None:
         super().__init__(message)
         self.code = code
         self.message = message
         self.status = status
         self.hint = hint
+        self.provider = provider
+        self.provider_code = provider_code
+        self.fallback_eligible = (
+            status in FALLBACK_STATUSES if fallback_eligible is None else fallback_eligible
+        )
 
 
 @dataclass(frozen=True)
@@ -47,6 +59,12 @@ class GeneratedImage:
     revised_prompt: str | None
     latency_ms: int
     endpoint: str
+    provider: str = "gpt"
+    usage: Mapping[str, Any] = field(default_factory=dict)
+    fallback_from: str | None = None
+    degraded: tuple[str, ...] = ()
+    attempts: tuple[dict[str, Any], ...] = ()
+    status: str = "ok"
 
 
 def image_extension(data: bytes, declared_format: str = "") -> str:
@@ -66,7 +84,7 @@ def image_extension(data: bytes, declared_format: str = "") -> str:
     raise ImageError("BAD_IMAGE", "接口返回的内容不是可识别的图片")
 
 
-def _decode_b64(value: str) -> bytes:
+def decode_b64_image(value: str) -> bytes:
     encoded = value.strip()
     if encoded.startswith("data:") and "," in encoded:
         encoded = encoded.split(",", 1)[1]
@@ -74,6 +92,24 @@ def _decode_b64(value: str) -> bytes:
         return base64.b64decode(encoded, validate=True)
     except (binascii.Error, ValueError) as exc:
         raise ImageError("BAD_IMAGE", "接口返回的 base64 图片无法解码") from exc
+
+
+def _decode_b64(value: str) -> bytes:
+    return decode_b64_image(value)
+
+
+def error_code_from_body(body: str) -> str:
+    """从 OpenAI/方舟错误体里提取 provider 自己的错误码。"""
+    try:
+        payload = json.loads(body)
+    except (TypeError, ValueError):
+        return ""
+    if isinstance(payload, Mapping):
+        error = payload.get("error")
+        if isinstance(error, Mapping):
+            return str(error.get("code") or "")
+        return str(payload.get("code") or "")
+    return ""
 
 
 class ImageClient:
@@ -120,6 +156,9 @@ class ImageClient:
         n: int = 1,
         output_format: str | None = None,
         timeout: float | None = None,
+        background: str | None = None,
+        watermark: bool | None = None,
+        reference_images: list[str] | None = None,
     ) -> GeneratedImage:
         prompt = str(prompt or "").strip()
         if not prompt:
@@ -158,6 +197,8 @@ class ImageClient:
                     redact(error_message_from_body(exc.body), [self.api_key]),
                     status=exc.status,
                     hint=hint,
+                    provider="gpt",
+                    provider_code=error_code_from_body(exc.body),
                 ) from None
 
             items = body.get("data") if isinstance(body, Mapping) else None
@@ -191,6 +232,8 @@ class ImageClient:
                         "图片下载失败："
                         + redact(error_message_from_body(exc.body), [self.api_key]),
                         status=exc.status,
+                        provider="gpt",
+                        provider_code=error_code_from_body(exc.body),
                     ) from None
             else:
                 raise ImageError("BAD_IMAGE", "生图接口既没有返回 url 也没有 b64_json")
@@ -208,6 +251,8 @@ class ImageClient:
                 ),
                 latency_ms=response.elapsed_ms,
                 endpoint=self.endpoint,
+                provider="gpt",
+                usage=body.get("usage") if isinstance(body.get("usage"), Mapping) else {},
             )
 
         raise ImageError("RETRY_EXHAUSTED", "生图重试次数已用尽")

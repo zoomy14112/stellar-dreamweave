@@ -1,12 +1,12 @@
 {
-  "time": "2026-11-26T20:27:01+08:00",
-  "conclusion": "存在失败项",
+  "time": "2026-11-26T21:26:43+08:00",
+  "conclusion": "所选探针通过",
   "results": [
     {
       "service": "text",
       "status": "ok",
-      "latency_ms": 721,
-      "detail": "anthropic · deepseek-flash · 721ms · tokens 21/2",
+      "latency_ms": 934,
+      "detail": "anthropic · deepseek-flash · 934ms · tokens 21/2",
       "notes": [
         "thinking 字段已被端点接受",
         "响应预览：pong"
@@ -15,30 +15,29 @@
     },
     {
       "service": "image",
-      "status": "fail",
-      "latency_ms": 0,
-      "detail": "生图失败",
+      "status": "ok",
+      "latency_ms": 60647,
+      "detail": "gpt-image-2 · 1857.0 KB · 60647ms",
       "notes": [
-        "SERVER_ERROR: No available compatible accounts",
-        "服务端错误，稍后重试"
+        "已保存：data/probe/probe_image_20261126_212643.png"
       ],
-      "asset": ""
+      "asset": "data/probe/probe_image_20261126_212643.png"
     },
     {
       "service": "voice",
       "status": "ok",
-      "latency_ms": 542,
-      "detail": "FunAudioLLM/CosyVoice2-0.5B · FunAudioLLM/CosyVoice2-0.5B:claire · 51.9 KB · 542ms",
+      "latency_ms": 595,
+      "detail": "FunAudioLLM/CosyVoice2-0.5B · FunAudioLLM/CosyVoice2-0.5B:claire · 53.5 KB · 595ms",
       "notes": [
-        "已保存：data/probe/probe_voice_20261126_202701.mp3",
-        "trace: ti_2n09bexgd4vew2snbc"
+        "已保存：data/probe/probe_voice_20261126_212643.mp3",
+        "trace: ti_jdgw7xivj2qa54u9n2"
       ],
-      "asset": "data/probe/probe_voice_20261126_202701.mp3"
+      "asset": "data/probe/probe_voice_20261126_212643.mp3"
     },
     {
       "service": "search",
       "status": "ok",
-      "latency_ms": 253,
+      "latency_ms": 269,
       "detail": "返回 3 条结果",
       "notes": [
         "1. 互动故事:对传统小说的全新阐述_文字",

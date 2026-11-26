@@ -17,7 +17,7 @@ import argparse
 import json
 import sys
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
 from typing import Iterable
@@ -35,7 +35,8 @@ from studio.llm.protocols import (  # noqa: E402
     speech_endpoint,
     text_endpoint,
 )
-from studio.tools.image import ImageClient, ImageError  # noqa: E402
+from studio.tools.image import ImageError  # noqa: E402
+from studio.tools.image_router import build_image_router  # noqa: E402
 from studio.tools.search import SearchClient, SearchError  # noqa: E402
 from studio.tools.tts import TTSClient, TTSError  # noqa: E402
 
@@ -75,6 +76,8 @@ def _configured(settings: Settings, service: str) -> bool:
     if service == "text":
         return bool(settings.main_api_url and settings.main_api_key and settings.main_model)
     if service == "image":
+        if getattr(settings, "image_provider", "gpt") == "ark":
+            return bool(settings.ark_api_url and settings.ark_api_key and settings.ark_model)
         return bool(settings.image_api_url and settings.image_api_key and settings.image_model)
     if service == "voice":
         return bool(settings.voice_api_url and settings.voice_api_key and settings.voice_model_1)
@@ -92,6 +95,8 @@ def _endpoint_for(settings: Settings, service: str, protocol_override: str) -> s
             return "（无法推断）"
     if service == "image":
         try:
+            if getattr(settings, "image_provider", "gpt") == "ark":
+                return images_endpoint(settings.ark_api_url)
             return images_endpoint(settings.image_api_url)
         except ValueError:
             return "（未配置）"
@@ -110,6 +115,8 @@ def _model_for(settings: Settings, service: str) -> str:
     if service == "text":
         return settings.main_model or "（未配置）"
     if service == "image":
+        if getattr(settings, "image_provider", "gpt") == "ark":
+            return settings.ark_model or "（未配置）"
         return settings.image_model or "（未配置）"
     if service == "voice":
         return settings.voice_model_1 or "（未配置）"
@@ -193,30 +200,59 @@ def probe_image(settings: Settings, out_dir: Path) -> ProbeResult:
         "background, minimalist, no text, no watermark, no signature."
     )
     try:
-        client = ImageClient(
-            api_url=settings.image_api_url,
-            api_key=settings.image_api_key,
-            model=settings.image_model,
-            size=settings.image_size,
-            quality=settings.image_quality,
-            timeout=min(float(settings.image_timeout), 300.0),
+        router = build_image_router(settings)
+        result = router.generate(
+            prompt,
+            timeout=min(float(getattr(settings, "ark_timeout", 240)), 300.0)
+            if getattr(settings, "image_provider", "gpt") == "ark"
+            else min(float(settings.image_timeout), 300.0),
         )
-        result = client.generate(prompt, timeout=min(float(settings.image_timeout), 300.0))
         out_dir.mkdir(parents=True, exist_ok=True)
         path = out_dir / f"probe_image_{_now_stamp()}{result.extension}"
         path.write_bytes(result.data)
         display = _relative(path)
-        detail = f"{result.model} · {len(result.data) / 1024:.1f} KB · {result.latency_ms}ms"
+        notes = [f"provider：{result.provider}"]
+        if result.fallback_from:
+            notes.append(f"主用 {result.fallback_from} 失败，已回退到 {result.provider}")
+        if result.degraded:
+            notes.append("降级：" + "、".join(result.degraded))
+        if result.attempts:
+            formatted = []
+            for item in result.attempts:
+                label = f"{item.get('provider')}: {item.get('status')} {item.get('code')}"
+                if item.get("provider_code"):
+                    label += f" / {item.get('provider_code')}"
+                formatted.append(label)
+            notes.append("尝试：" + " → ".join(formatted))
+            messages = [
+                str(item.get("message"))
+                for item in result.attempts
+                if item.get("message")
+            ]
+            if messages:
+                notes.append("服务端消息：" + " | ".join(messages))
+        if result.status != "ok":
+            notes.append("当前返回的是占位图，不是真实生图")
+            return ProbeResult("image", "fail", result.latency_ms, "占位图", notes, asset=display)
+        detail = (
+            f"{result.provider} · {result.model} · "
+            f"{len(result.data) / 1024:.1f} KB · {result.latency_ms}ms"
+        )
+        notes.append(f"已保存：{display}")
         return ProbeResult(
             "image",
             "ok",
             result.latency_ms,
             detail,
-            [f"已保存：{display}"],
+            notes,
             asset=display,
         )
     except ImageError as exc:
         notes = [f"{exc.code}: {exc.message}"]
+        if exc.provider:
+            notes.append(f"provider：{exc.provider}")
+        if exc.provider_code:
+            notes.append(f"provider_code：{exc.provider_code}")
         if exc.hint:
             notes.append(exc.hint)
         return ProbeResult("image", "fail", 0, "生图失败", notes)
@@ -381,12 +417,26 @@ def write_report(
             lines.append("")
 
     if any(r.service == "image" and r.status == "fail" for r in results):
+        image_result = next(r for r in results if r.service == "image")
         lines.append("## 图像服务备注")
         lines.append("")
-        lines.append(
-            "本次图像探针失败，服务端返回 `No available compatible accounts`。"
-            "这是上游账户池/配额问题，不是客户端协议错误；可稍后重试："
-        )
+        joined_image = " ".join(image_result.notes)
+        if "AuthenticationError" in joined_image or "API key" in joined_image:
+            lines.append(
+                "方舟鉴权失败：请确认 `ARK_API_KEY` 填的是控制台里的 **Key 值**，"
+                "而不是 Key 名称（形如 `api-key-2026...` 的默认名称不是凭证）。"
+                "也请确认 Key 属于 `cn-beijing` 项目空间并已开通对应图片模型。"
+            )
+        elif "No available compatible accounts" in joined_image:
+            lines.append(
+                "本次图像探针失败，服务端返回 `No available compatible accounts`。"
+                "这是上游账户池/配额问题，不是客户端协议错误；可稍后重试。"
+            )
+        else:
+            lines.append(
+                "本次图像探针失败，请按上方 provider/status/message 排查；"
+                "主用与备用通道的尝试记录都保留在 JSON 报告里。"
+            )
         lines.append("")
         lines.append("```bash")
         lines.append("python scripts/probe_models.py --only image --yes")
@@ -470,6 +520,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="临时覆盖主模型协议",
     )
     parser.add_argument(
+        "--image-provider",
+        choices=("gpt", "ark"),
+        help="临时覆盖生图 provider",
+    )
+    parser.add_argument(
         "--out-dir",
         type=Path,
         default=ROOT / "data" / "probe",
@@ -493,6 +548,8 @@ def main(argv: list[str] | None = None) -> int:
     except ConfigError as exc:
         print(f"配置错误：{exc}", file=sys.stderr)
         return 2
+    if args.image_provider:
+        settings = replace(settings, image_provider=args.image_provider)
 
     if args.dry_run:
         return dry_run(settings, services, args.protocol)

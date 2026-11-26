@@ -1,0 +1,20 @@
+{
+  "time": "2026-11-26T22:09:24+08:00",
+  "conclusion": "存在失败项",
+  "results": [
+    {
+      "service": "image",
+      "status": "fail",
+      "latency_ms": 0,
+      "detail": "占位图",
+      "notes": [
+        "provider：placeholder",
+        "降级：placeholder",
+        "尝试：ark: 401 AUTH_ERROR / AuthenticationError",
+        "服务端消息：The API key format is incorrect. Request id: 0217957021620358808fc7e9ca3b6569f64b75b5a4eb61eea20b9",
+        "当前返回的是占位图，不是真实生图"
+      ],
+      "asset": "data/probe/probe_image_20261126_220924.svg"
+    }
+  ]
+}
