@@ -1,0 +1,94 @@
+{
+  "type": "object",
+  "required": ["title", "genre", "world", "characters", "style", "outline", "assumptions"],
+  "properties": {
+    "title": {"type": "string", "minLength": 1, "maxLength": 80},
+    "genre": {"type": "array", "minItems": 1, "items": {"type": "string"}},
+    "tone": {"type": "string"},
+    "world": {
+      "type": "object",
+      "required": ["time_place", "rules"],
+      "properties": {
+        "time_place": {"type": "string"},
+        "rules": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["id", "statement"],
+            "properties": {
+              "id": {"type": "string"},
+              "statement": {"type": "string"},
+              "constraints": {"type": "array", "items": {"type": "string"}},
+              "exceptions": {"type": "array", "items": {"type": "string"}}
+            }
+          }
+        },
+        "factions": {"type": "array", "items": {"type": "object"}},
+        "glossary": {"type": "array", "items": {"type": "object"}}
+      }
+    },
+    "characters": {
+      "type": "array",
+      "minItems": 2,
+      "items": {
+        "type": "object",
+        "required": ["id", "name", "role", "personality", "speech"],
+        "properties": {
+          "id": {"type": "string"},
+          "name": {"type": "string"},
+          "role": {"type": "string"},
+          "age": {"type": "string"},
+          "appearance": {"type": "object"},
+          "personality": {"type": "object"},
+          "speech": {"type": "object"},
+          "relationships": {"type": "array", "items": {"type": "object"}},
+          "knowledge_boundary": {"type": "array", "items": {"type": "string"}},
+          "secrets": {"type": "array", "items": {"type": "string"}},
+          "voice": {"type": "object"},
+          "memory": {"type": "object"}
+        }
+      }
+    },
+    "style": {
+      "type": "object",
+      "required": ["id", "label", "diction", "rhythm"],
+      "properties": {
+        "id": {"type": "string"},
+        "label": {"type": "string"},
+        "diction": {"type": "string"},
+        "rhythm": {"type": "string"},
+        "imagery": {"type": "array", "items": {"type": "string"}},
+        "taboos": {"type": "array", "items": {"type": "string"}},
+        "examples": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "outline": {
+      "type": "object",
+      "required": ["chapters"],
+      "properties": {
+        "chapters": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 12,
+          "items": {
+            "type": "object",
+            "required": ["id", "title", "goal"],
+            "properties": {
+              "id": {"type": "string"},
+              "title": {"type": "string"},
+              "goal": {"type": "string"},
+              "conflict": {"type": "string"},
+              "turn": {"type": "string"},
+              "hook": {"type": "string"},
+              "summary": {"type": "string"}
+            }
+          }
+        }
+      }
+    },
+    "assumptions": {"type": "array", "items": {"type": "string"}},
+    "questions": {"type": "array", "items": {"type": "object"}},
+    "research": {"type": "array", "items": {"type": "object"}}
+  }
+}

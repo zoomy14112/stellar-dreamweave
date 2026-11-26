@@ -1,0 +1,23 @@
+{
+  "type": "object",
+  "required": ["scene_id", "beats", "dialogue"],
+  "properties": {
+    "scene_id": {"type": "string"},
+    "beats": {"type": "array", "items": {"type": "string"}},
+    "dialogue": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["speaker", "line"],
+        "properties": {
+          "speaker": {"type": "string"},
+          "line": {"type": "string"},
+          "action": {"type": "string"},
+          "subtext": {"type": "string"}
+        }
+      }
+    },
+    "staging": {"type": "object"},
+    "character_memory_updates": {"type": "array", "items": {"type": "object"}}
+  }
+}

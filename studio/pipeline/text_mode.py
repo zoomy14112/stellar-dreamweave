@@ -1,0 +1,401 @@
+"""许愿式创作的最小文本流水线（P1）。
+
+流程：预处理 → 圣经审查 → 大纲审查 → 逐章写作 ⇄ 监督打回 → 成稿 → 终审 → 质量报告。
+P1 只做许愿模式；残篇续写复用同一套角色，在 P2 接入。
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any, Callable
+
+from studio.agents.roles import PreprocessorAgent, ScreenwriterAgent, SupervisorAgent
+from studio.contracts import Bible, ChapterDraft, ChapterPlan, Issue, Review
+from studio.logging import AgentLogger
+from studio.memory.profile import Profile
+from studio.memory.project import Project
+from studio.params import ProjectParams
+from studio.pipeline.quality import build_quality, render_quality_markdown
+from studio.skills_loader import Skill, load_all_skills
+from studio.validators.rules import is_blocking, validate_chapter_text, validate_bible
+
+
+class PipelineError(RuntimeError):
+    def __init__(
+        self,
+        project_id: str,
+        stage: str,
+        message: str,
+        *,
+        review: Review | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.project_id = project_id
+        self.stage = stage
+        self.message = message
+        self.review = review
+
+
+@dataclass
+class PipelineResult:
+    project: Project
+    bible: Bible
+    chapters: list[dict[str, Any]]
+    quality: dict[str, Any]
+    status: str
+
+
+def _local_review(artifact_id: str, issues: list[Issue]) -> Review:
+    return Review(
+        artifact_id=artifact_id,
+        verdict="revise",
+        score=60,
+        issues=issues,
+        summary="本地确定性规则校验未通过。",
+    )
+
+
+class WishPipeline:
+    def __init__(
+        self,
+        project: Project,
+        backend: Any,
+        *,
+        skills: dict[str, Skill] | None = None,
+        tools: Any = None,
+        logger: AgentLogger | None = None,
+        profile: Profile | None = None,
+        max_revision_rounds: int = 2,
+        on_event: Callable[[str, str, dict[str, Any]], None] | None = None,
+        secrets: tuple[str, ...] = (),
+    ) -> None:
+        self.project = project
+        self.backend = backend
+        self.skills = skills or load_all_skills()
+        self.tools = tools
+        self.profile = profile or Profile.load()
+        self.max_revision_rounds = max(1, int(max_revision_rounds))
+        self.on_event = on_event
+        self.logger = logger or AgentLogger(project.log_path(), secrets=secrets)
+        self.preprocessor = PreprocessorAgent(
+            self.skills["preprocess"],
+            backend,
+            tools=tools,
+            logger=self.logger,
+            project=project,
+        )
+        self.screenwriter = ScreenwriterAgent(
+            self.skills["screenwrite"],
+            backend,
+            tools=tools,
+            logger=self.logger,
+            project=project,
+        )
+        self.supervisor = SupervisorAgent(
+            self.skills["supervise"],
+            backend,
+            tools=tools,
+            logger=self.logger,
+            project=project,
+        )
+        self.reviews: list[dict[str, Any]] = []
+        self.chapters: list[dict[str, Any]] = []
+
+    def _emit(self, stage: str, message: str, **data: Any) -> None:
+        if self.on_event is not None:
+            try:
+                self.on_event(stage, message, data)
+            except Exception:  # noqa: BLE001 - 进度回调失败不能打断创作
+                pass
+
+    def _record(self, artifact_id: str, review: Review, round_no: int) -> None:
+        self.reviews.append(
+            {"artifact_id": artifact_id, "round": round_no, "review": review}
+        )
+        self.project.save_review(artifact_id, review, round_no=round_no)
+
+    def _quality(self, *, status: str) -> dict[str, Any]:
+        return build_quality(
+            project_id=str(self.project.data.get("id")),
+            title=self.project.data.get("title", "未命名"),
+            bible=self.bible,
+            chapters=self.chapters,
+            reviews=self.reviews,
+            status=status,
+        )
+
+    def _save_quality(self, *, status: str) -> dict[str, Any]:
+        value = self._quality(status=status)
+        self.project.save_quality(value, render_quality_markdown(value))
+        return value
+
+    def _needs_user(self, *, stage: str, message: str, review: Review | None = None) -> None:
+        self._save_quality(status="needs_user")
+        self.project.update_stage(stage, "needs_user", message=message)
+        self.project.set_status("needs_user")
+        self._emit(stage, message)
+        raise PipelineError(
+            str(self.project.data.get("id")),
+            stage,
+            message,
+            review=review,
+        )
+
+    def run(
+        self,
+        brief: str | None = None,
+        params: ProjectParams | dict[str, Any] | None = None,
+        *,
+        title: str | None = None,
+    ) -> PipelineResult:
+        params = params if isinstance(params, ProjectParams) else ProjectParams.from_dict(params)
+        brief = str(brief if brief is not None else self.project.read_text("input/brief.md")).strip()
+        current_stage = "intake"
+        try:
+            self.project.set_status("running")
+            self.project.update_stage("intake", "done")
+            self._emit("intake", "创作简报已接收")
+
+            # 1. 预处理
+            current_stage = "preprocess"
+            self.project.update_stage("preprocess", "running")
+            self._emit("preprocess", "正在整理世界观、人物与风格")
+            self.bible = self.preprocessor.run(
+                brief, params, self.profile, mode=str(self.project.data.get("mode", "wish"))
+            )
+            local_issues = validate_bible(self.bible)
+            if is_blocking(local_issues):
+                local = _local_review("bible", local_issues)
+                self._record("bible", local, 0)
+                self._emit("preprocess", "圣经本地校验未通过，正在修订")
+                self.bible = self.preprocessor.revise(self.bible, local, params, self.profile)
+                self.project.save_bible(self.bible)
+                remaining = validate_bible(self.bible)
+                if is_blocking(remaining):
+                    self._needs_user(
+                        stage="preprocess",
+                        message="圣经在本地规则校验后仍不完整",
+                    )
+            self.project.save_bible(self.bible)
+            self.project.update_stage("preprocess", "done", message="圣经已生成")
+            self._emit("preprocess", f"世界观已生成：《{self.bible.title}》")
+
+            # 2. 圣经审查（最多重做一次）
+            current_stage = "bible_review"
+            self.project.update_stage("bible_review", "running")
+            review = self.supervisor.review_bible(self.bible)
+            self._record("bible", review, 1)
+            if review.verdict != "pass":
+                self._emit("bible_review", f"圣经被打回：{review.summary}")
+                self.bible = self.preprocessor.revise(self.bible, review, params, self.profile)
+                self.project.save_bible(self.bible)
+                review2 = self.supervisor.review_bible(self.bible)
+                self._record("bible", review2, 2)
+                if review2.verdict != "pass":
+                    self._needs_user(
+                        stage="bible_review",
+                        message="圣经两轮审查仍未通过",
+                        review=review2,
+                    )
+                review = review2
+            self.project.update_stage("bible_review", "done", message=review.summary)
+            self._emit("bible_review", f"圣经审查通过（{review.score}）")
+
+            # 3. 大纲审查
+            current_stage = "outline_review"
+            self.project.update_stage("outline_review", "running")
+            outline_review = self.supervisor.review_outline(self.bible)
+            self._record("outline", outline_review, 1)
+            if outline_review.verdict != "pass":
+                self._emit("outline_review", f"大纲被打回：{outline_review.summary}")
+                self.bible = self.preprocessor.revise(
+                    self.bible, outline_review, params, self.profile
+                )
+                self.project.save_bible(self.bible)
+                outline_review2 = self.supervisor.review_outline(self.bible)
+                self._record("outline", outline_review2, 2)
+                if outline_review2.verdict != "pass":
+                    self._needs_user(
+                        stage="outline_review",
+                        message="大纲两轮审查仍未通过",
+                        review=outline_review2,
+                    )
+                outline_review = outline_review2
+            self.project.update_stage("outline_review", "done", message=outline_review.summary)
+            self._emit("outline_review", f"大纲审查通过（{outline_review.score}）")
+
+            state = self.project.load_story_state()
+            previous_tail = ""
+            plans = self.bible.chapter_plans()
+            for index, plan in enumerate(plans, 1):
+                current_stage = f"chapter_{index:02d}"
+                self.project.update_stage(current_stage, "running", message=f"第{index}章")
+                self._emit(current_stage, f"正在写第 {index} 章《{plan.title}》")
+                draft = self.screenwriter.write(
+                    self.bible, plan, state, previous_tail, params, self.profile, index=index
+                )
+                local_issues = validate_chapter_text(
+                    draft.text, draft.meta, self.bible, chapter_id=plan.id
+                )
+                rounds = 1
+                if is_blocking(local_issues):
+                    local = _local_review(plan.id, local_issues)
+                    self._record(plan.id, local, 0)
+                    self.project.save_rejected(index, plan.id, 0, draft.text)
+                    self._emit(current_stage, "本地规则校验未通过，正在定向重写")
+                    draft = self.screenwriter.revise(
+                        self.bible, plan, draft, local, state, previous_tail, params,
+                        self.profile, index=index,
+                    )
+                    rounds = 2
+                    remaining = validate_chapter_text(
+                        draft.text, draft.meta, self.bible, chapter_id=plan.id
+                    )
+                    if is_blocking(remaining):
+                        self.chapters.append(
+                            {
+                                "id": plan.id,
+                                "title": plan.title,
+                                "score": 0,
+                                "rounds": rounds,
+                                "chars": len(draft.text),
+                                "status": "needs_user",
+                            }
+                        )
+                        self._needs_user(
+                            stage=current_stage,
+                            message=f"第{index}章本地规则校验后仍不通过",
+                        )
+
+                review = self.supervisor.review_chapter(
+                    self.bible, plan, draft, round_no=1
+                )
+                self._record(plan.id, review, 1)
+                while review.verdict != "pass" and rounds <= self.max_revision_rounds:
+                    self.project.save_rejected(index, plan.id, rounds, draft.text)
+                    self._emit(
+                        current_stage,
+                        f"第 {index} 章被打回（{review.score}），正在定向重写",
+                    )
+                    draft = self.screenwriter.revise(
+                        self.bible, plan, draft, review, state, previous_tail, params,
+                        self.profile, index=index,
+                    )
+                    rounds += 1
+                    local_issues = validate_chapter_text(
+                        draft.text, draft.meta, self.bible, chapter_id=plan.id
+                    )
+                    if is_blocking(local_issues):
+                        review = _local_review(plan.id, local_issues)
+                        self._record(plan.id, review, rounds)
+                        continue
+                    review = self.supervisor.review_chapter(
+                        self.bible, plan, draft, round_no=rounds, previous_review=review
+                    )
+                    self._record(plan.id, review, rounds)
+
+                if review.verdict != "pass":
+                    self.chapters.append(
+                        {
+                            "id": plan.id,
+                            "title": plan.title,
+                            "score": review.score,
+                            "rounds": rounds,
+                            "chars": len(draft.text),
+                            "status": "needs_user",
+                        }
+                    )
+                    self._needs_user(
+                        stage=current_stage,
+                        message=f"第{index}章在 {self.max_revision_rounds} 轮内仍未通过",
+                        review=review,
+                    )
+
+                self.project.save_chapter(index, plan, draft)
+                state = self.project.update_story_state(
+                    chapter_id=plan.id,
+                    summary=str(draft.meta.get("summary") or plan.summary),
+                    tail=draft.text,
+                    meta=draft.meta,
+                )
+                previous_tail = draft.text[-1200:]
+                self.chapters.append(
+                    {
+                        "id": plan.id,
+                        "title": plan.title,
+                        "score": review.score,
+                        "rounds": rounds,
+                        "chars": len(draft.text),
+                        "status": "pass",
+                    }
+                )
+                self.project.update_stage(
+                    current_stage, "done", message=f"通过（{review.score}）"
+                )
+                self._emit(
+                    current_stage,
+                    f"第 {index} 章通过（{review.score} 分，{rounds} 轮）",
+                )
+
+            # 4. 成稿与终审
+            current_stage = "assembling"
+            self.project.update_stage("assembling", "running")
+            # 从已保存的章节文件重建正文，避免在内存里再拼一次
+            full_text = self._assemble_from_disk(plans)
+            self.project.update_stage("assembling", "done")
+            self._emit("assembling", "三章已合并为成稿")
+
+            current_stage = "final_review"
+            self.project.update_stage("final_review", "running")
+            final_review = self.supervisor.review_final(self.bible, full_text)
+            self._record("final", final_review, 1)
+            if final_review.verdict != "pass":
+                self._needs_user(
+                    stage="final_review",
+                    message="终审未通过",
+                    review=final_review,
+                )
+            self.project.update_stage("final_review", "done", message=final_review.summary)
+            self._emit("final_review", f"终审通过（{final_review.score}）")
+
+            # 5. 质量报告
+            current_stage = "quality"
+            self.project.update_stage("quality", "running")
+            quality = self._save_quality(status="done")
+            self.project.update_stage("quality", "done", message=quality.get("summary", ""))
+            self.project.set_status("done")
+            self._emit("quality", f"质量报告已生成（{quality['score']} 分）")
+            return PipelineResult(
+                project=self.project,
+                bible=self.bible,
+                chapters=self.chapters,
+                quality=quality,
+                status="done",
+            )
+        except PipelineError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - 统一记录失败现场
+            self.project.record_error(current_stage, str(exc))
+            raise PipelineError(
+                str(self.project.data.get("id")),
+                current_stage,
+                str(exc),
+            ) from exc
+
+    def _assemble_from_disk(self, plans: list[ChapterPlan]) -> str:
+        chapters: list[tuple[ChapterPlan, ChapterDraft]] = []
+        for index, plan in enumerate(plans, 1):
+            path = self.project.path(self.project.chapter_path(index))
+            if not path.is_file():
+                raise PipelineError(
+                    str(self.project.data.get("id")),
+                    "assembling",
+                    f"缺少已通过的章节文件：{path.name}",
+                )
+            text = path.read_text(encoding="utf-8")
+            # 去掉章节标题行，保留正文
+            lines = text.splitlines()
+            body = "\n".join(lines[2:]).strip() if len(lines) >= 2 else text.strip()
+            chapters.append((plan, ChapterDraft(text=body, meta={})))
+        self.project.assemble_manuscript(self.bible, chapters)
+        return self.project.read_text("manuscript/full.md")

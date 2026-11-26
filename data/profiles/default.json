@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "id": "default",
+  "label": "默认创作者",
+  "preferred_genres": ["仙侠", "悬疑"],
+  "preferred_length": "short",
+  "rating": "general",
+  "taboos": ["现代网络语", "过度抒情"],
+  "language": "zh",
+  "address": ""
+}

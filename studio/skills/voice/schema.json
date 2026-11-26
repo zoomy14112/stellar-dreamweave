@@ -1,0 +1,29 @@
+{
+  "type": "object",
+  "required": ["cast"],
+  "properties": {
+    "cast": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["character_id", "voice_id"],
+        "properties": {
+          "character_id": {"type": "string"},
+          "voice_id": {"type": "string"},
+          "model": {"type": "string"},
+          "speed": {"type": "number"},
+          "gain": {"type": "number"},
+          "reason": {"type": "string"}
+        }
+      }
+    },
+    "narration": {
+      "type": "object",
+      "properties": {
+        "voice_id": {"type": "string"},
+        "speed": {"type": "number"},
+        "gain": {"type": "number"}
+      }
+    }
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "type": "object",
+  "required": ["world_updates", "continuity_notes", "open_threads"],
+  "properties": {
+    "world_updates": {"type": "array", "items": {"type": "object"}},
+    "continuity_notes": {"type": "array", "items": {"type": "string"}},
+    "open_threads": {"type": "array", "items": {"type": "string"}},
+    "facts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["statement"],
+        "properties": {
+          "id": {"type": "string"},
+          "statement": {"type": "string"},
+          "source": {"type": "string"}
+        }
+      }
+    },
+    "summary": {"type": "string"}
+  }
+}

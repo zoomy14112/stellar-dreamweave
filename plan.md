@@ -275,6 +275,7 @@ FinalTask/
 ```
 
 > 各 Python 包目录均含 `__init__.py`（图中省略）；运行环境 Python 3.10+，默认零第三方依赖，PDF 抽文本为可选增强。  
+> **P1 实际新增**：`studio/skills_loader.py`、`studio/contracts.py`、`studio/params.py`、`studio/schema.py`、`studio/logging.py`、`studio/ids.py`、`studio/llm/backend.py`、`studio/tools/registry.py`、`studio/pipeline/quality.py`、`scripts/run_wish.py`、`docs/verification/p1_mock.md`。  
 > 课程提供的 `test/`、`requirements/` 与本地 `.env` 已在 `.gitignore` 中排除；我们自建的测试放在 `tests/`，避免被误忽略。
 
 ### 2.4 运行时拓扑与并发
@@ -1444,22 +1445,24 @@ data: {"code":"MODEL_TIMEOUT","message":"主模型超时","hint":"请检查网�
 
 **P1 Skill 与文本流水线**
 
-- [ ] 六个 `SKILL.md` 初版（可先写预处理/编剧/监督，其余占位但结构完整）；
-- [ ] Skill 加载器：发现、解析 frontmatter、缺一报错；
-- [ ] `agents/base.py`：上下文包、JSON 动作协议、工具循环、schema 校验；
-- [ ] 预处理：文本导入、风格分析、圣经/人设/大纲种子、澄清问题；
-- [ ] 编剧：分章写作、正文 + 元信息块解析；
-- [ ] 监督：确定性校验 + LLM 裁决 + 问题 schema；
-- [ ] `pipeline/text_mode.py`：许愿短篇端到端（Mock）；
-- [ ] 项目持久化与阶段检查点；
-- [ ] **验收**：Mock 下一句愿望生成 3 章短篇 + 质检报告。
+- [x] 六个 `SKILL.md`（预处理/编剧/监督完整，导演/作画/配音结构化占位但可加载）；
+- [x] Skill 加载器：发现、解析 frontmatter、缺一报错；
+- [x] `agents/base.py`：上下文包、JSON 动作协议、工具循环、schema 校验；
+- [x] 预处理：文本导入、风格/圣经/人设/大纲种子、澄清问题字段（基础版；PDF/图像与交互澄清在 P2/P3）；
+- [x] 编剧：分章写作、正文 + 元信息块解析；
+- [x] 监督：确定性校验 + LLM 裁决 + 问题 schema；
+- [x] `pipeline/text_mode.py`：许愿短篇端到端（Mock）；
+- [x] 项目持久化与阶段检查点；
+- [x] **验收**：Mock 下一句愿望生成 3 章短篇 + 质检报告。
+
+> **P1 状态（2026-11-26）**：已完成。Mock 项目生成 3 章 / 1310 字，C02 被打回一次后定向重写通过，质量 **89 / pass**，1 个问题修复；114 项测试全绿。验收记录见 `docs/verification/p1_mock.md`。已附带圣经/大纲/终审基础版、上下文清单与故事状态更新；`direct` / `illustrate` / `voice` 仅文件化，P3 接入。
 
 **P2 质量闭环与记忆**
 
 - [ ] 打回重做循环：定向重写、复审、两轮失败暂停、用户决策；
-- [ ] 圣经审查、大纲审查、终审；
+- [x] 圣经审查、大纲审查、终审（P1 已交付基础版，P2 继续深化）；
 - [ ] 故事状态更新与设定变更审批；
-- [ ] 上下文装配、token 预算、manifest；
+- [x] 上下文装配、token 预算、manifest（P1 已交付基础版，P2 补检查器页面）；
 - [ ] 多轮对话（制作人）、澄清卡、`decisions.json`；
 - [ ] 用户画像与预设；
 - [ ] 上下文检查器页面；

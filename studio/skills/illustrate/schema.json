@@ -1,0 +1,24 @@
+{
+  "type": "object",
+  "required": ["assets"],
+  "properties": {
+    "assets": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "kind", "prompt"],
+        "properties": {
+          "id": {"type": "string"},
+          "kind": {"type": "string", "enum": ["background", "character", "cg"]},
+          "scene_id": {"type": "string"},
+          "character_id": {"type": "string"},
+          "expression": {"type": "string"},
+          "prompt": {"type": "string"},
+          "size": {"type": "string"},
+          "quality": {"type": "string"},
+          "status": {"type": "string"}
+        }
+      }
+    }
+  }
+}

@@ -249,6 +249,13 @@ code {
   line-height: 1.9;
 }
 
+.hero__lead--small {
+  margin-top: 10px;
+  color: #7d5a1d;
+  font-size: 12.5px;
+  letter-spacing: 0.02em;
+}
+
 .hero__actions {
   display: flex;
   flex-wrap: wrap;

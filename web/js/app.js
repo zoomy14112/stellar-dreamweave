@@ -164,7 +164,11 @@
       button.addEventListener("click", () => {
         const mode = button.getAttribute("data-mode");
         const name = MODE_NAMES[mode] || "该模式";
-        showToast(`P0 先交付骨架与探针；「${name}」将在后续里程碑开放。`);
+        if (mode === "wish") {
+          showToast("P1：在终端运行 python scripts/run_wish.py --quiet；Web 创建页将在 P4 接入。");
+          return;
+        }
+        showToast(`「${name}」将在后续里程碑开放；P1 的许愿流水线已在 CLI 可用。`);
       });
     });
 

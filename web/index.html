@@ -21,7 +21,7 @@
         </span>
       </a>
       <div class="topbar__meta">
-        <span class="pill pill--phase">P0 · 骨架</span>
+        <span class="pill pill--phase">P1 · 文本流水线</span>
         <span class="pill pill--status" id="status-pill" data-state="loading">
           <span class="dot" aria-hidden="true"></span>
           <span id="status-text">连接后端…</span>
@@ -38,9 +38,10 @@
             六位角色分工协作：预处理、编剧、监督、导演、作画、配音。
             你只需要给出起点，剩下的交给星辰织影。
           </p>
+          <p class="hero__lead hero__lead--small">P1 许愿式创作已在 CLI 跑通；Web 创建页将在 P4 接入。</p>
           <div class="hero__actions">
             <button class="btn btn--primary" type="button" data-mode="wish">开始许愿</button>
-            <button class="btn btn--ghost" type="button" data-scroll="#status">查看 P0 状态</button>
+            <button class="btn btn--ghost" type="button" data-scroll="#status">查看当前状态</button>
           </div>
           <dl class="hero__stats">
             <div>
@@ -72,7 +73,7 @@
             <p class="eyebrow">THREE WAYS TO BEGIN</p>
             <h2 id="modes-title">三种创作方式</h2>
           </div>
-          <p class="section-head__note">P0 先交付骨架与探针；三种模式将在 P1–P3 依次点亮。</p>
+          <p class="section-head__note">P1 许愿流水线已在 CLI 跑通；残篇续写与视觉小说将在 P2–P3 点亮。</p>
         </div>
 
         <div class="mode-grid">
@@ -84,11 +85,11 @@
                   <path d="M19 3v3M17.5 4.5h3"/>
                 </svg>
               </span>
-              <span class="tag tag--p1">P1</span>
+              <span class="tag tag--p1">P1 · CLI</span>
             </div>
             <h3>许愿式创作</h3>
             <p>一句愿望，扩写成结构完整、人物一致的纯文本小说。</p>
-            <button class="mode-card__action" type="button" data-mode="wish" aria-disabled="true">即将开放</button>
+            <button class="mode-card__action" type="button" data-mode="wish">CLI 已可用</button>
           </article>
 
           <article class="mode-card">
@@ -127,8 +128,8 @@
       <section class="status" id="status" aria-labelledby="status-title">
         <div class="section-head">
           <div>
-            <p class="eyebrow">P0 BASELINE</p>
-            <h2 id="status-title">骨架与探针</h2>
+            <p class="eyebrow">P0 / P1 STATUS</p>
+            <h2 id="status-title">骨架、探针与文本流水线</h2>
           </div>
           <p class="section-head__note" id="health-note">正在读取后端状态…</p>
         </div>
@@ -150,17 +151,22 @@
           </article>
 
           <article class="panel">
-            <h3>P0 验收</h3>
+            <h3>P0 / P1 验收</h3>
             <ul class="checklist">
               <li>前后端分离：<code>web/</code> ↔ <code>app/</code></li>
               <li>Anthropic / OpenAI 协议适配</li>
               <li>文本、生图、语音、搜索四类探针</li>
               <li>Mock 模式可无密钥启动</li>
               <li>统一错误结构与密钥脱敏</li>
+              <li>P1 许愿流水线（CLI）已跑通</li>
             </ul>
             <div class="command">
               <span>探针</span>
               <code>python scripts/probe_models.py --dry-run</code>
+            </div>
+            <div class="command">
+              <span>P1</span>
+              <code>python scripts/run_wish.py --quiet</code>
             </div>
           </article>
         </div>
@@ -169,13 +175,13 @@
       <section class="next" aria-labelledby="next-title">
         <div class="next__copy">
           <p class="eyebrow">NEXT</p>
-          <h2 id="next-title">接下来：把骨架变成真正的创作流水线</h2>
-          <p>P1 接入预处理、编剧与监督；P2 补记忆与澄清；P3 点亮视觉小说。</p>
+          <h2 id="next-title">接下来：把文本流水线接进 Web，再点亮视觉小说</h2>
+          <p>P2 补记忆、澄清与残篇；P3 点亮视觉小说；P4 完整设置与项目管理。</p>
         </div>
         <div class="next__steps" aria-label="后续里程碑">
-          <span><b>P1</b> 文本流水线</span>
-          <span><b>P2</b> 质量闭环</span>
+          <span><b>P2</b> 记忆与残篇</span>
           <span><b>P3</b> 视觉小说</span>
+          <span><b>P4</b> Web 工坊</span>
         </div>
       </section>
     </main>
