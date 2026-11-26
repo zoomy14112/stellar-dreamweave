@@ -53,7 +53,7 @@ class ServerTests(unittest.TestCase):
         data = payload["data"]
         self.assertEqual(data["name"], "星辰织影")
         self.assertEqual(data["name_en"], "Stellar Dreamweave")
-        self.assertEqual(data["phase"], "P1")
+        self.assertEqual(data["phase"], "P2")
         self.assertTrue(data["mock"])
         self.assertTrue(data["config"]["main"]["configured"])
         self.assertIn("IMAGE_API_KEY", data["missing_keys"])

@@ -15,7 +15,18 @@ from typing import Any
 from urllib.parse import unquote, urlparse
 
 from app.errors import ApiError, error_payload, new_request_id
-from app.routes import STATIC_PREFIXES, content_type_for, health_payload
+from app.routes import (
+    STATIC_PREFIXES,
+    content_type_for,
+    health_payload,
+    list_projects,
+    project_chat,
+    project_context,
+    project_decisions,
+    project_manuscript,
+    project_quality,
+    project_summary,
+)
 from app.security import SecurityError, safe_join
 from app.settings import Settings
 
@@ -71,6 +82,18 @@ class AppHandler(BaseHTTPRequestHandler):
                 self._send_json(200, payload, head=head)
                 return
 
+            if path == "/api/projects":
+                self._send_json(
+                    200,
+                    {"ok": True, "data": list_projects(self.settings)},
+                    head=head,
+                )
+                return
+
+            if path.startswith("/api/projects/"):
+                self._handle_project(path, head=head)
+                return
+
             if path.startswith("/api/"):
                 self._send_json(
                     404,
@@ -85,6 +108,10 @@ class AppHandler(BaseHTTPRequestHandler):
 
             if path in {"/", "/index.html"}:
                 self._serve_static("index.html", head=head)
+                return
+
+            if path in {"/inspect", "/inspect.html"}:
+                self._serve_static("inspect.html", head=head)
                 return
 
             if path == "/favicon.ico":
@@ -129,6 +156,28 @@ class AppHandler(BaseHTTPRequestHandler):
                 ),
                 head=head,
             )
+
+    def _handle_project(self, path: str, *, head: bool) -> None:
+        parts = [part for part in path.strip("/").split("/") if part]
+        if len(parts) < 3 or len(parts) > 4:
+            raise ApiError("NOT_FOUND", "项目 API 路径不合法", status=404)
+        project_id = parts[2]
+        sub = parts[3] if len(parts) > 3 else ""
+        if sub == "":
+            data = project_summary(self.settings, project_id)
+        elif sub == "context":
+            data = project_context(self.settings, project_id)
+        elif sub == "quality":
+            data = project_quality(self.settings, project_id)
+        elif sub == "manuscript":
+            data = project_manuscript(self.settings, project_id)
+        elif sub == "chat":
+            data = project_chat(self.settings, project_id)
+        elif sub == "decisions":
+            data = project_decisions(self.settings, project_id)
+        else:
+            raise ApiError("NOT_FOUND", f"未知项目 API：{path}", status=404)
+        self._send_json(200, {"ok": True, "data": data}, head=head)
 
     # -- 静态文件 ------------------------------------------------------
     def _serve_static(self, relative: str, *, head: bool) -> None:

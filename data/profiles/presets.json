@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "presets": [
+    {
+      "id": "webnovel",
+      "label": "网文读者",
+      "preferred_genres": ["仙侠", "都市", "悬疑"],
+      "preferred_length": "medium",
+      "rating": "general",
+      "taboos": ["慢热", "大段说明"],
+      "language": "zh",
+      "address": ""
+    },
+    {
+      "id": "literary",
+      "label": "文学创作者",
+      "preferred_genres": ["古风", "历史", "悬疑"],
+      "preferred_length": "short",
+      "rating": "general",
+      "taboos": ["现代网络语", "过度解释", "强行反转"],
+      "language": "zh",
+      "address": ""
+    },
+    {
+      "id": "vngamer",
+      "label": "视觉小说玩家",
+      "preferred_genres": ["科幻", "奇幻", "校园"],
+      "preferred_length": "medium",
+      "rating": "mild",
+      "taboos": ["没有画面感", "全靠旁白"],
+      "language": "zh",
+      "address": ""
+    }
+  ]
+}

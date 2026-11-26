@@ -76,6 +76,14 @@ class ProfileTests(unittest.TestCase):
         profile = Profile.load(Path("/nonexistent/profile.json"))
         self.assertEqual(profile.id, "default")
 
+    def test_presets(self) -> None:
+        presets = Profile.presets()
+        self.assertEqual({item.id for item in presets}, {"webnovel", "literary", "vngamer"})
+        self.assertEqual(Profile.from_preset("webnovel").label, "网文读者")
+        self.assertEqual(Profile.from_preset("视觉小说玩家").id, "vngamer")
+        with self.assertRaises(ValueError):
+            Profile.from_preset("不存在")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -183,6 +183,28 @@ class PreprocessorAgent:
             raise AgentError("preprocess", "BAD_OUTPUT", "预处理修订输出不是 JSON 对象")
         return Bible.from_dict(result.output)
 
+    def refine(self, bible: Bible, decisions: list[dict[str, Any]], params: ProjectParams, profile: Profile) -> Bible:
+        """用户已回答澄清问题后，按回答修订圣经。"""
+        blocks = [
+            ContextBlock("BIBLE", "bible", _json(bible.to_dict()), priority=0),
+            ContextBlock("CLARIFICATIONS", "decisions", _json(decisions), priority=0),
+            ContextBlock("PROFILE", "profile", profile.summary(), priority=2),
+        ]
+        task = (
+            "用户已回答澄清问题。请根据 CLARIFICATIONS 修订圣经（世界观/人物/大纲/风格），"
+            "保留已通过的部分；输出完整的新圣经 JSON。用户明确回答优先于默认假设。"
+        )
+        result = self.agent.run(
+            task,
+            context_blocks=blocks,
+            task_id="preprocess:clarify",
+            output_mode="json",
+            temperature=params.temperature("preprocess"),
+        )
+        if not isinstance(result.output, dict):
+            raise AgentError("preprocess", "BAD_OUTPUT", "澄清修订输出不是 JSON 对象")
+        return Bible.from_dict(result.output)
+
 
 class ScreenwriterAgent:
     def __init__(
@@ -377,6 +399,8 @@ class SupervisorAgent:
             task=(
                 f"审查第 {round_no} 轮《{plan.title}》草稿。"
                 "检查人物/设定/连续性/风格/格式；每条问题必须引用原文与规则 ID；"
+                "若 CHAPTER-META 含 world_updates，逐条判断是否与圣经兼容；"
+                "通过即视为批准，不通过则在 issues 中打回。"
                 "若为复审，逐条核对上一轮问题是否解决，并检查是否引入新问题。"
             ),
             blocks=blocks,

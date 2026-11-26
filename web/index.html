@@ -21,7 +21,8 @@
         </span>
       </a>
       <div class="topbar__meta">
-        <span class="pill pill--phase">P1 · 文本流水线</span>
+        <a class="topbar__link" href="/inspect.html">项目检查器</a>
+        <span class="pill pill--phase">P2 · 质量与记忆</span>
         <span class="pill pill--status" id="status-pill" data-state="loading">
           <span class="dot" aria-hidden="true"></span>
           <span id="status-text">连接后端…</span>
@@ -38,7 +39,7 @@
             六位角色分工协作：预处理、编剧、监督、导演、作画、配音。
             你只需要给出起点，剩下的交给星辰织影。
           </p>
-          <p class="hero__lead hero__lead--small">P1 许愿式创作已在 CLI 跑通；Web 创建页将在 P4 接入。</p>
+          <p class="hero__lead hero__lead--small">P2 澄清、设定变更、制作人对话与检查器已接入；Web 创建页将在 P4 接入。</p>
           <div class="hero__actions">
             <button class="btn btn--primary" type="button" data-mode="wish">开始许愿</button>
             <button class="btn btn--ghost" type="button" data-scroll="#status">查看当前状态</button>
@@ -85,7 +86,7 @@
                   <path d="M19 3v3M17.5 4.5h3"/>
                 </svg>
               </span>
-              <span class="tag tag--p1">P1 · CLI</span>
+              <span class="tag tag--p1">P1–P2 · CLI</span>
             </div>
             <h3>许愿式创作</h3>
             <p>一句愿望，扩写成结构完整、人物一致的纯文本小说。</p>
@@ -128,8 +129,8 @@
       <section class="status" id="status" aria-labelledby="status-title">
         <div class="section-head">
           <div>
-            <p class="eyebrow">P0 / P1 STATUS</p>
-            <h2 id="status-title">骨架、探针与文本流水线</h2>
+            <p class="eyebrow">P0–P2 STATUS</p>
+            <h2 id="status-title">质量、记忆与检查器</h2>
           </div>
           <p class="section-head__note" id="health-note">正在读取后端状态…</p>
         </div>
@@ -151,7 +152,7 @@
           </article>
 
           <article class="panel">
-            <h3>P0 / P1 验收</h3>
+            <h3>P0–P2 验收</h3>
             <ul class="checklist">
               <li>前后端分离：<code>web/</code> ↔ <code>app/</code></li>
               <li>Anthropic / OpenAI 协议适配</li>
@@ -159,6 +160,8 @@
               <li>Mock 模式可无密钥启动</li>
               <li>统一错误结构与密钥脱敏</li>
               <li>P1 许愿流水线（CLI）已跑通</li>
+              <li>P2 澄清、决策与设定变更留痕</li>
+              <li>P2 制作人多轮对话与项目检查器</li>
             </ul>
             <div class="command">
               <span>探针</span>
@@ -175,13 +178,13 @@
       <section class="next" aria-labelledby="next-title">
         <div class="next__copy">
           <p class="eyebrow">NEXT</p>
-          <h2 id="next-title">接下来：把文本流水线接进 Web，再点亮视觉小说</h2>
-          <p>P2 补记忆、澄清与残篇；P3 点亮视觉小说；P4 完整设置与项目管理。</p>
+          <h2 id="next-title">接下来：残篇、视觉小说与完整 Web 工坊</h2>
+          <p>P3 接残篇续写、导演/人物 subagent、作画与配音；P4 接 Web 创建页、设置与项目管理。</p>
         </div>
         <div class="next__steps" aria-label="后续里程碑">
-          <span><b>P2</b> 记忆与残篇</span>
-          <span><b>P3</b> 视觉小说</span>
+          <span><b>P3</b> 残篇与视觉小说</span>
           <span><b>P4</b> Web 工坊</span>
+          <span><b>后续</b> 发行版</span>
         </div>
       </section>
     </main>

@@ -33,6 +33,8 @@ def build_quality(
     chapters: list[dict[str, Any]],
     reviews: list[dict[str, Any]],
     status: str,
+    canon_updates: list[dict[str, Any]] | None = None,
+    decisions: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """reviews: [{"artifact_id","round","review": Review}]。"""
     issue_map: dict[tuple[str, str], dict[str, Any]] = {}
@@ -88,11 +90,15 @@ def build_quality(
         "chapters": chapters,
         "issues": issues,
         "reviews": review_records,
+        "canon_updates": list(canon_updates or []),
+        "decisions": list(decisions or []),
         "stats": {
             "chapters": len(chapters),
             "chars": sum(int(chapter.get("chars", 0)) for chapter in chapters),
             "fixed_issues": len(fixed),
             "open_issues": len(open_issues),
+            "canon_updates": len(canon_updates or []),
+            "decisions": len(decisions or []),
         },
         "summary": (
             f"{len(chapters)} 章完成；{len(fixed)} 个问题在复审中修复；"
@@ -139,6 +145,34 @@ def render_quality_markdown(value: dict[str, Any]) -> str:
                 f"{issue.get('artifact_id', '')} | {issue.get('rule_id', '')} | "
                 f"{str(issue.get('evidence', '')).replace('|', ' ')} |"
             )
+    lines.extend(["", "## 设定变更", ""])
+    canon_updates = value.get("canon_updates", [])
+    if not canon_updates:
+        lines.append("无。")
+    else:
+        lines.append("| 状态 | 类型 | 章节 | 内容 |")
+        lines.append("|---|---|---|---|")
+        for update in canon_updates:
+            lines.append(
+                f"| {update.get('status', '')} | {update.get('kind', '')} | "
+                f"{update.get('chapter_id', '')} | "
+                f"{str(update.get('statement', '')).replace('|', ' ')} |"
+            )
+
+    lines.extend(["", "## 澄清决策", ""])
+    decisions = value.get("decisions", [])
+    if not decisions:
+        lines.append("无。")
+    else:
+        lines.append("| 问题 | 回答 | 来源 |")
+        lines.append("|---|---|---|")
+        for decision in decisions:
+            lines.append(
+                f"| {str(decision.get('question', '')).replace('|', ' ')} | "
+                f"{str(decision.get('answer') or '').replace('|', ' ')} | "
+                f"{decision.get('source', '')} |"
+            )
+
     lines.extend(["", "## 审查记录", ""])
     for record in value.get("reviews", []):
         lines.append(

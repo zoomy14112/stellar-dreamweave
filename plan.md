@@ -276,6 +276,7 @@ FinalTask/
 
 > 各 Python 包目录均含 `__init__.py`（图中省略）；运行环境 Python 3.10+，默认零第三方依赖，PDF 抽文本为可选增强。  
 > **P1 实际新增**：`studio/skills_loader.py`、`studio/contracts.py`、`studio/params.py`、`studio/schema.py`、`studio/logging.py`、`studio/ids.py`、`studio/llm/backend.py`、`studio/tools/registry.py`、`studio/pipeline/quality.py`、`scripts/run_wish.py`、`docs/verification/p1_mock.md`。  
+> **P2 实际新增**：`studio/memory/canon.py`、`studio/memory/clarification.py`、`studio/memory/chat.py`、`studio/agents/producer.py`、`app/routes/projects.py`、`scripts/chat_project.py`、`web/inspect.html`、`web/css/inspect.css`、`web/js/inspect.js`、`data/profiles/presets.json`、`docs/verification/p2_memory.md`。  
 > 课程提供的 `test/`、`requirements/` 与本地 `.env` 已在 `.gitignore` 中排除；我们自建的测试放在 `tests/`，避免被误忽略。
 
 ### 2.4 运行时拓扑与并发
@@ -1459,14 +1460,16 @@ data: {"code":"MODEL_TIMEOUT","message":"主模型超时","hint":"请检查网�
 
 **P2 质量闭环与记忆**
 
-- [ ] 打回重做循环：定向重写、复审、两轮失败暂停、用户决策；
-- [x] 圣经审查、大纲审查、终审（P1 已交付基础版，P2 继续深化）；
-- [ ] 故事状态更新与设定变更审批；
-- [x] 上下文装配、token 预算、manifest（P1 已交付基础版，P2 补检查器页面）；
-- [ ] 多轮对话（制作人）、澄清卡、`decisions.json`；
-- [ ] 用户画像与预设；
-- [ ] 上下文检查器页面；
-- [ ] **验收**：注入坏草稿 → 打回 → 修复 → 通过；上下文清单可导出。
+- [x] 打回重做循环：定向重写、复审、两轮失败暂停、决策留痕（自动恢复执行留 P4）；
+- [x] 圣经审查、大纲审查、终审（P1 基础版，P2 增加设定变更审批）；
+- [x] 故事状态更新与设定变更审批（`world_updates` → 监督通过章节 → `bible/canon_updates.jsonl`）；
+- [x] 上下文装配、token 预算、manifest（P1 基础版，P2 检查器页面与导出）；
+- [x] 多轮对话（制作人）、澄清卡、`decisions.json`；
+- [x] 用户画像与预设（默认 + 网文读者/文学创作者/视觉小说玩家）；
+- [x] 上下文检查器页面（`/inspect.html`，只读，含上下文导出）；
+- [x] **验收**：C02 坏台词 → 打回 → 定向重写 → 通过；上下文清单可导出；检查器 API 集成测试通过。
+
+> **P2 状态（2026-11-26）**：已完成。主动澄清支持默认/用户回答/暂停三种路径；`state/decisions.json` 留痕；C03 设定变更经章节审查后写入圣经；三种用户画像预设；制作人两轮对话写入 `chat.jsonl`；`/inspect.html` 只读检查器与上下文 JSON 导出；**131 项测试全绿**。验收记录见 `docs/verification/p2_memory.md`。用户决策的自动执行/恢复按计划留到 P4。
 
 **P3 残篇与视觉小说**
 

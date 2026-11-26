@@ -29,6 +29,27 @@
   window.StellarAPI = {
     health: function () {
       return getJSON("/api/health");
+    },
+    projects: function () {
+      return getJSON("/api/projects");
+    },
+    project: function (id) {
+      return getJSON("/api/projects/" + encodeURIComponent(id));
+    },
+    context: function (id) {
+      return getJSON("/api/projects/" + encodeURIComponent(id) + "/context");
+    },
+    quality: function (id) {
+      return getJSON("/api/projects/" + encodeURIComponent(id) + "/quality");
+    },
+    manuscript: function (id) {
+      return getJSON("/api/projects/" + encodeURIComponent(id) + "/manuscript");
+    },
+    chat: function (id) {
+      return getJSON("/api/projects/" + encodeURIComponent(id) + "/chat");
+    },
+    decisions: function (id) {
+      return getJSON("/api/projects/" + encodeURIComponent(id) + "/decisions");
     }
   };
 })();

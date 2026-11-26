@@ -12,6 +12,13 @@ from typing import Any, Callable
 from studio.agents.roles import PreprocessorAgent, ScreenwriterAgent, SupervisorAgent
 from studio.contracts import Bible, ChapterDraft, ChapterPlan, Issue, Review
 from studio.logging import AgentLogger
+from studio.memory.canon import apply_updates
+from studio.memory.clarification import (
+    normalize_questions,
+    record_decisions,
+    resolve_questions,
+    write_clarification,
+)
 from studio.memory.profile import Profile
 from studio.memory.project import Project
 from studio.params import ProjectParams
@@ -68,6 +75,9 @@ class WishPipeline:
         max_revision_rounds: int = 2,
         on_event: Callable[[str, str, dict[str, Any]], None] | None = None,
         secrets: tuple[str, ...] = (),
+        clarification_answers: dict[str, str] | None = None,
+        assume_defaults: bool = True,
+        on_clarify: Callable[[list[dict[str, Any]]], dict[str, str]] | None = None,
     ) -> None:
         self.project = project
         self.backend = backend
@@ -77,6 +87,11 @@ class WishPipeline:
         self.max_revision_rounds = max(1, int(max_revision_rounds))
         self.on_event = on_event
         self.logger = logger or AgentLogger(project.log_path(), secrets=secrets)
+        self.clarification_answers = dict(clarification_answers or {})
+        self.assume_defaults = bool(assume_defaults)
+        self.on_clarify = on_clarify
+        self.clarification_decisions: list[dict[str, Any]] = []
+        self.canon_updates: list[dict[str, Any]] = []
         self.preprocessor = PreprocessorAgent(
             self.skills["preprocess"],
             backend,
@@ -122,6 +137,8 @@ class WishPipeline:
             chapters=self.chapters,
             reviews=self.reviews,
             status=status,
+            canon_updates=self.canon_updates,
+            decisions=self.clarification_decisions,
         )
 
     def _save_quality(self, *, status: str) -> dict[str, Any]:
@@ -130,6 +147,14 @@ class WishPipeline:
         return value
 
     def _needs_user(self, *, stage: str, message: str, review: Review | None = None) -> None:
+        self.project.record_decision(
+            "needs_user",
+            {
+                "stage": stage,
+                "message": message,
+                "review": review.to_dict() if review is not None else None,
+            },
+        )
         self._save_quality(status="needs_user")
         self.project.update_stage(stage, "needs_user", message=message)
         self.project.set_status("needs_user")
@@ -163,6 +188,62 @@ class WishPipeline:
             self.bible = self.preprocessor.run(
                 brief, params, self.profile, mode=str(self.project.data.get("mode", "wish"))
             )
+
+            # 1.1 主动澄清：问题 → 用户回答/默认 → 决策留痕
+            questions = normalize_questions(self.bible.questions)
+            if questions:
+                answers = dict(self.clarification_answers)
+                if self.on_clarify is not None:
+                    answers.update(self.on_clarify([question.to_dict() for question in questions]) or {})
+                decisions, pending = resolve_questions(
+                    questions, answers, assume_defaults=self.assume_defaults
+                )
+                self.clarification_decisions.extend(decisions)
+                write_clarification(
+                    self.project,
+                    questions,
+                    decisions,
+                    status="pending" if pending else "resolved",
+                )
+                record_decisions(self.project, decisions)
+                if pending:
+                    self.project.update_stage(
+                        "clarify", "needs_user", message="仍有未回答的澄清问题"
+                    )
+                    self.project.set_status("needs_clarification")
+                    self.project.record_decision(
+                        "needs_clarification",
+                        {
+                            "stage": "clarify",
+                            "questions": [question.to_dict() for question in pending],
+                        },
+                    )
+                    self._emit("clarify", f"需要澄清 {len(pending)} 个问题")
+                    raise PipelineError(
+                        str(self.project.data.get("id")),
+                        "clarify",
+                        "仍有未回答的澄清问题",
+                    )
+                if any(decision.get("source") == "user" for decision in decisions):
+                    self.bible = self.preprocessor.refine(
+                        self.bible, decisions, params, self.profile
+                    )
+                    self.project.save_bible(self.bible)
+                for decision in decisions:
+                    note = (
+                        f"{decision.get('question')} → {decision.get('answer')}"
+                        f"（{decision.get('source')}）"
+                    )
+                    if note not in self.bible.assumptions:
+                        self.bible.assumptions.append(note)
+                self.project.save_bible(self.bible)
+                self.project.update_stage(
+                    "clarify", "done", message=f"{len(decisions)} 项已明确"
+                )
+                self._emit("clarify", f"澄清完成：{len(decisions)} 项")
+            else:
+                self.project.update_stage("clarify", "done", message="无需澄清")
+
             local_issues = validate_bible(self.bible)
             if is_blocking(local_issues):
                 local = _local_review("bible", local_issues)
@@ -312,6 +393,24 @@ class WishPipeline:
                     )
 
                 self.project.save_chapter(index, plan, draft)
+                updates = draft.meta.get("world_updates") or []
+                if isinstance(updates, list) and updates:
+                    canon_result = apply_updates(
+                        self.bible, updates, chapter_id=plan.id, project=self.project
+                    )
+                    self.canon_updates.extend(canon_result.applied)
+                    if canon_result.applied:
+                        self._emit(
+                            current_stage,
+                            f"设定变更：批准 {len(canon_result.applied)} 条",
+                        )
+                    if canon_result.rejected:
+                        for record in canon_result.rejected:
+                            self.project.record_decision("canon_rejected", record)
+                        self._emit(
+                            current_stage,
+                            f"设定变更：拒绝 {len(canon_result.rejected)} 条",
+                        )
                 state = self.project.update_story_state(
                     chapter_id=plan.id,
                     summary=str(draft.meta.get("summary") or plan.summary),

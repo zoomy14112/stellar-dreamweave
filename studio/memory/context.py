@@ -32,12 +32,15 @@ class ContextBlock:
         self.tokens = estimate_tokens(self.content)
 
     def to_manifest(self) -> dict[str, Any]:
+        preview = re.sub(r"\s+", " ", str(self.content)).strip()[:240]
         return {
             "id": self.id,
             "kind": self.kind,
             "priority": self.priority,
             "untrusted": self.untrusted,
             "tokens": self.tokens,
+            "chars": len(self.content),
+            "preview": preview,
         }
 
 

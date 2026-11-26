@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>项目检查器 · 星辰织影</title>
+  <meta name="description" content="只读查看项目质量、上下文清单、正文、对话与决策。">
+  <meta name="color-scheme" content="light">
+  <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/tokens.css">
+  <link rel="stylesheet" href="/css/app.css">
+  <link rel="stylesheet" href="/css/inspect.css">
+</head>
+<body>
+  <div class="page inspect-page">
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="返回星辰织影首页">
+        <img class="brand__mark" src="/assets/mark.svg" alt="" width="36" height="36">
+        <span class="brand__text">
+          <strong>星辰织影</strong>
+          <small>Stellar Dreamweave</small>
+        </span>
+      </a>
+      <div class="topbar__meta">
+        <a class="topbar__link" href="/">返回首页</a>
+        <span class="pill pill--phase">P2 · 记忆与检查器</span>
+      </div>
+    </header>
+
+    <main class="inspect-main">
+      <div class="inspect-hero">
+        <div>
+          <p class="eyebrow">PROJECT INSPECTOR</p>
+          <h1>项目检查器</h1>
+          <p class="inspect-lead">只读查看质量报告、上下文清单、正文、制作人对话与决策留痕。</p>
+        </div>
+        <div class="inspect-controls">
+          <label class="field">
+            <span>项目</span>
+            <select id="project-select" aria-label="选择项目"></select>
+          </label>
+          <button class="btn btn--ghost" id="refresh" type="button">刷新</button>
+          <button class="btn btn--primary" id="export-context" type="button">导出上下文</button>
+        </div>
+      </div>
+
+      <div id="empty" class="empty" hidden>
+        <h2>还没有可检查的项目</h2>
+        <p>先在终端运行 <code>python scripts/run_wish.py --quiet</code> 生成一个 Mock 项目，再刷新本页。</p>
+      </div>
+
+      <noscript>
+        <div class="empty">
+          <h2>需要 JavaScript</h2>
+          <p>项目检查器通过同源 API 读取项目数据，请在浏览器中启用 JavaScript。</p>
+        </div>
+      </noscript>
+
+      <div id="content" hidden>
+        <section id="summary" class="summary-grid" aria-label="项目摘要"></section>
+
+        <nav class="tabs" id="tabs" aria-label="检查器页签">
+          <button class="tab is-active" type="button" data-tab="quality">质量</button>
+          <button class="tab" type="button" data-tab="context">上下文</button>
+          <button class="tab" type="button" data-tab="manuscript">正文</button>
+          <button class="tab" type="button" data-tab="chat">对话</button>
+          <button class="tab" type="button" data-tab="decisions">决策</button>
+        </nav>
+
+        <section class="tab-panel is-active" data-panel="quality" id="quality-content"></section>
+        <section class="tab-panel" data-panel="context" id="context-content"></section>
+        <section class="tab-panel" data-panel="manuscript" id="manuscript-content"></section>
+        <section class="tab-panel" data-panel="chat" id="chat-content"></section>
+        <section class="tab-panel" data-panel="decisions" id="decisions-content"></section>
+      </div>
+    </main>
+
+    <footer class="footer">
+      <span>星辰织影 / Stellar Dreamweave</span>
+      <span>只读检查器 · 密钥与绝对路径不出后端</span>
+    </footer>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="/js/api.js"></script>
+  <script src="/js/inspect.js"></script>
+</body>
+</html>

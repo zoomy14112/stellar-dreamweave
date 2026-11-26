@@ -280,8 +280,16 @@ MOCK_BIBLE: dict[str, Any] = {
             },
         ]
     },
-    "assumptions": ["短篇，3 章", "第三人称过去时", "大众分级"],
-    "questions": [],
+    "assumptions": ["短篇，3 章", "第三人称过去时", "大众分级", "结局偏释然"],
+    "questions": [
+        {
+            "id": "q1",
+            "question": "结局更偏释然还是反转？",
+            "options": ["释然", "反转"],
+            "default": "释然",
+            "impact": "影响第三章节拍与结尾留白",
+        }
+    ],
     "research": [],
 }
 
@@ -422,7 +430,14 @@ MOCK_META: dict[str, dict[str, Any]] = {
         "summary": "裴照搜查客栈，阿棠试探沈砚。",
     },
     "C03": {
-        "world_updates": [],
+        "world_updates": [
+            {
+                "kind": "character_note",
+                "character_id": "CH-003",
+                "statement": "裴照认得旧剑穗，开始怀疑真凶另有其人",
+                "source": "C03",
+            }
+        ],
         "continuity_notes": ["沈砚在井底看到旧剑谱，恢复部分记忆", "沈砚气竭，阿棠放走他", "裴照捡到旧剑穗"],
         "open_threads": ["旧剑穗的主人是谁", "沈砚何时恢复完整记忆", "阿棠如何应付裴照"],
         "facts": [
@@ -570,5 +585,14 @@ class MockBackend:
                     role,
                     task_id,
                 )
+
+        if role == "producer":
+            return self._result(
+                "（Mock 制作人）我看到了你的消息。当前项目已有成稿、质量报告、审查记录与上下文清单；"
+                "P2 的对话只做只读问答，修改指令与执行将在 P4 接入。你可以问我：某章为什么被打回、"
+                "质量分数怎么来的、下一步建议做什么。",
+                role,
+                task_id,
+            )
 
         raise BackendError(f"MockBackend 未实现 role={role!r} task_id={task_id!r}")

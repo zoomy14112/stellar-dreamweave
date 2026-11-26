@@ -341,6 +341,25 @@ class Project:
     def load_story_state(self) -> dict[str, Any]:
         return self.read_json("state/story_state.json", {}) or {}
 
+    def record_decision(self, kind: str, payload: dict[str, Any]) -> dict[str, Any]:
+        """把用户/系统的关键决定写入 state/decisions.json，供质量报告与检查器读取。"""
+        data = self.read_json("state/decisions.json", {"schema_version": 1, "decisions": []})
+        if not isinstance(data, dict):
+            data = {"schema_version": 1, "decisions": []}
+        decisions = data.get("decisions")
+        if not isinstance(decisions, list):
+            decisions = []
+            data["decisions"] = decisions
+        record = {"time": now_iso(), "kind": kind, **dict(payload or {})}
+        decisions.append(record)
+        self.write_json("state/decisions.json", data)
+        return record
+
+    def load_decisions(self) -> list[dict[str, Any]]:
+        data = self.read_json("state/decisions.json", {"decisions": []}) or {}
+        decisions = data.get("decisions") if isinstance(data, dict) else []
+        return [item for item in decisions or [] if isinstance(item, dict)]
+
     def save_quality(self, value: dict[str, Any], markdown: str | None = None) -> None:
         self.write_json("quality.json", value)
         if markdown is not None:

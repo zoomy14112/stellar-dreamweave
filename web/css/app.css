@@ -129,6 +129,19 @@ code {
   flex-wrap: wrap;
 }
 
+.topbar__link {
+  color: var(--ink-soft);
+  font-size: 12px;
+  text-decoration: none;
+  border-bottom: 1px solid transparent;
+  padding: 4px 2px;
+}
+
+.topbar__link:hover {
+  color: var(--vermilion);
+  border-bottom-color: var(--vermilion);
+}
+
 .pill {
   display: inline-flex;
   align-items: center;

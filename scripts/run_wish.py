@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""P1 许愿式创作 CLI。
+"""P2 许愿式创作 CLI：主动澄清、质量闭环与记忆落盘。
 
 默认走 Mock：无密钥、无网络，生成 3 章演示短篇与质量报告。
 真实调用加 --live（需要 .env 中的主模型配置）。
@@ -8,6 +8,9 @@
     python scripts/run_wish.py
     python scripts/run_wish.py --brief "写一个失忆剑客在雨夜客栈醒来的仙侠故事"
     python scripts/run_wish.py --brief-file brief.md --dial 70
+    python scripts/run_wish.py --profile 网文读者
+    python scripts/run_wish.py --interactive-clarify
+    python scripts/run_wish.py --answer q1=释然
     python scripts/run_wish.py --live --no-search
 """
 
@@ -24,6 +27,7 @@ if str(ROOT) not in sys.path:
 from app.settings import ConfigError, Settings  # noqa: E402
 from studio.llm.backend import LiveBackend, MockBackend  # noqa: E402
 from studio.llm.client import LLMError  # noqa: E402
+from studio.memory.profile import Profile  # noqa: E402
 from studio.memory.project import Project, ProjectError  # noqa: E402
 from studio.params import ParamsError, ProjectParams  # noqa: E402
 from studio.pipeline.text_mode import PipelineError, WishPipeline  # noqa: E402
@@ -35,7 +39,7 @@ DEFAULT_BRIEF = "写一个失忆剑客在雨夜客栈醒来，发现自己被全
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="星辰织影 P1 许愿式创作",
+        description="星辰织影 P2 许愿式创作（澄清 / 质量闭环 / 记忆）",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
     source = parser.add_mutually_exclusive_group()
@@ -51,6 +55,20 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--tense", default="past", help="past/present")
     parser.add_argument("--no-search", action="store_true", help="禁用网络搜索工具")
     parser.add_argument("--max-revisions", type=int, default=2, help="每章最多定向重写轮数")
+    parser.add_argument("--profile", default="default", help="用户画像：default、预设 ID/名称或 JSON 路径")
+    parser.add_argument("--interactive-clarify", action="store_true", help="在终端逐条回答澄清问题")
+    parser.add_argument(
+        "--no-assume-defaults",
+        action="store_true",
+        help="澄清问题没有回答时暂停，而不是采用默认值",
+    )
+    parser.add_argument(
+        "--answer",
+        action="append",
+        default=[],
+        metavar="QID=VALUE",
+        help="非交互回答澄清问题，可重复",
+    )
     parser.add_argument("--live", action="store_true", help="调用真实主模型（默认 Mock）")
     parser.add_argument("--base-root", type=Path, help="项目存放目录（默认 data/projects）")
     parser.add_argument("--quiet", action="store_true", help="不打印逐阶段进度")
@@ -64,6 +82,49 @@ def read_brief(args: argparse.Namespace) -> str:
         except OSError as exc:
             raise SystemExit(f"读取简报失败：{exc}") from exc
     return str(args.brief or DEFAULT_BRIEF).strip()
+
+
+def load_profile(value: str) -> Profile:
+    name = str(value or "default").strip()
+    if not name or name == "default":
+        return Profile.load()
+    path = Path(name).expanduser()
+    if path.is_file():
+        return Profile.load(path)
+    return Profile.from_preset(name)
+
+
+def parse_answers(values: list[str]) -> dict[str, str]:
+    answers: dict[str, str] = {}
+    for item in values:
+        key, separator, value = str(item).partition("=")
+        if not separator or not key.strip():
+            raise ValueError(f"--answer 格式应为 QID=VALUE：{item!r}")
+        answers[key.strip()] = value.strip()
+    return answers
+
+
+def ask_clarification(questions: list[dict]) -> dict[str, str]:
+    if not sys.stdin.isatty():
+        print("（非交互环境：澄清问题将使用默认值）", file=sys.stderr)
+        return {}
+    print("\n开拍前确认：")
+    answers: dict[str, str] = {}
+    for question in questions:
+        print(f"- {question.get('question')}（{question.get('id')}）")
+        options = question.get("options") or []
+        if options:
+            print("  选项：" + " / ".join(str(item) for item in options))
+        default = question.get("default")
+        if default:
+            print(f"  默认：{default}")
+        try:
+            value = input("  回答（回车用默认）> ").strip()
+        except EOFError:
+            value = ""
+        if value:
+            answers[str(question.get("id"))] = value
+    return answers
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -89,6 +150,13 @@ def main(argv: list[str] | None = None) -> int:
         print(f"参数错误：{exc}", file=sys.stderr)
         return 2
 
+    try:
+        profile = load_profile(args.profile)
+        answers = parse_answers(args.answer)
+    except (ValueError, OSError) as exc:
+        print(f"画像/澄清参数错误：{exc}", file=sys.stderr)
+        return 2
+
     project: Project | None = None
     try:
         project = Project.create(
@@ -100,6 +168,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"项目：{project.data['id']}")
         print(f"目录：{project.root}")
         print(f"模式：{'真实模型' if args.live else 'Mock 演示'}")
+        print(f"画像：{profile.label}")
         if not args.live and args.chapters != 3:
             print("提示：Mock 演示固定为 3 章；真实模式按 --chapters 生成。")
         print()
@@ -125,6 +194,10 @@ def main(argv: list[str] | None = None) -> int:
             max_revision_rounds=max(1, args.max_revisions),
             on_event=on_event,
             secrets=secrets,
+            profile=profile,
+            clarification_answers=answers,
+            assume_defaults=not args.no_assume_defaults,
+            on_clarify=ask_clarification if args.interactive_clarify else None,
         )
         result = pipeline.run(brief, params)
 

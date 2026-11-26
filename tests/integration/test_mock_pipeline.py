@@ -77,6 +77,11 @@ class MockPipelineTests(unittest.TestCase):
                 any(issue["id"] == "ISS-001" and issue["status"] == "fixed"
                     for issue in result.quality["issues"])
             )
+            self.assertGreaterEqual(len(result.quality["decisions"]), 1)
+            self.assertEqual(result.quality["decisions"][0]["question_id"], "q1")
+            self.assertEqual(len(result.quality["canon_updates"]), 1)
+            self.assertEqual(result.quality["canon_updates"][0]["status"], "approved")
+            self.assertEqual(result.quality["stats"]["canon_updates"], 1)
 
             root = project.root
             for relative in (
@@ -90,6 +95,9 @@ class MockPipelineTests(unittest.TestCase):
                 "quality.md",
                 "review/issues.jsonl",
                 "drafts/rejected/C02_round1.md",
+                "state/decisions.json",
+                "state/clarification.json",
+                "bible/canon_updates.jsonl",
             ):
                 self.assertTrue((root / relative).is_file(), relative)
 
@@ -102,6 +110,11 @@ class MockPipelineTests(unittest.TestCase):
             self.assertIn('"artifact_id": "C02"', issue_log)
             self.assertIn('"verdict": "revise"', issue_log)
             self.assertIn('"verdict": "pass"', issue_log)
+            decisions = json.loads((root / "state" / "decisions.json").read_text(encoding="utf-8"))
+            self.assertTrue(any(item["kind"] == "clarification" for item in decisions["decisions"]))
+            loaded_bible = project.load_bible()
+            pei = next(item for item in loaded_bible.characters if item["id"] == "CH-003")
+            self.assertTrue(any("剑穗" in note["statement"] for note in pei.get("notes", [])))
 
             log_text = "\n".join(
                 path.read_text(encoding="utf-8")
@@ -143,6 +156,58 @@ class MockPipelineTests(unittest.TestCase):
             self.assertEqual(quality["verdict"], "needs_user")
             self.assertTrue(any(issue["status"] == "open" for issue in quality["issues"]))
             self.assertTrue((project.root / "quality.md").is_file())
+            decisions = json.loads(
+                (project.root / "state" / "decisions.json").read_text(encoding="utf-8")
+            )
+            self.assertTrue(any(item["kind"] == "needs_user" for item in decisions["decisions"]))
+
+    def test_clarification_pause_and_answer(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Project.create(
+                mode="wish",
+                brief="测试澄清",
+                params=ProjectParams(),
+                base_root=Path(tmp),
+            )
+            pipeline = WishPipeline(
+                project,
+                MockBackend(),
+                assume_defaults=False,
+            )
+            with self.assertRaises(PipelineError) as ctx:
+                pipeline.run()
+            self.assertEqual(ctx.exception.stage, "clarify")
+            self.assertEqual(project.data["status"], "needs_clarification")
+            clarification = json.loads(
+                (project.root / "state" / "clarification.json").read_text(encoding="utf-8")
+            )
+            self.assertEqual(clarification["status"], "pending")
+            self.assertEqual(clarification["decisions"][0]["source"], "pending")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Project.create(
+                mode="wish",
+                brief="测试澄清回答",
+                params=ProjectParams(),
+                base_root=Path(tmp),
+            )
+            pipeline = WishPipeline(
+                project,
+                MockBackend(),
+                assume_defaults=False,
+                clarification_answers={"q1": "反转"},
+            )
+            result = pipeline.run()
+            self.assertEqual(result.status, "done")
+            decisions = json.loads(
+                (project.root / "state" / "decisions.json").read_text(encoding="utf-8")
+            )
+            self.assertTrue(
+                any(
+                    item["kind"] == "clarification" and item["source"] == "user"
+                    for item in decisions["decisions"]
+                )
+            )
 
 
 if __name__ == "__main__":
