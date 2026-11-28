@@ -12,7 +12,7 @@ schema: schema.json
 
 # 导演 Skill
 
-> P1 已文件化，P3 接入视觉小说；纯文本模式中有对话的场景也应使用本 Skill。
+> 已接入视觉小说（导演/人物 subagent）；纯文本模式中有对话的场景也应使用本 Skill。
 
 ## 定位
 

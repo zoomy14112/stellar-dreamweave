@@ -61,7 +61,7 @@ def main(argv: list[str] | None = None) -> int:
 
         print(f"项目：{project.data.get('title')}（{project.data.get('id')}）")
         print(f"状态：{project.data.get('status')} · 质量：{project.data.get('quality')}")
-        print("只读问答：修改指令与执行将在 P4 接入。输入 /history 看历史，/exit 退出。\n")
+        print("只读问答：修改指令会记录为决策；自动改写正文仍由用户显式触发。输入 /history 看历史，/exit 退出。\n")
         previous = session.render_history(limit=6)
         if previous != "暂无对话。":
             print(previous)

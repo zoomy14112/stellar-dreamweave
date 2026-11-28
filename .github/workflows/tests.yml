@@ -1,0 +1,33 @@
+name: tests
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install PDF extractor (optional)
+        run: sudo apt-get update && sudo apt-get install -y mupdf-tools || true
+      - name: Unit and integration tests (no keys)
+        run: python tests/run_all.py
+      - name: Scenario tests (no keys)
+        run: python tests/scenarios/run.py --mock
+      - name: Mock server smoke
+        run: |
+          python run.py --mock --port 14112 --no-browser &
+          sleep 2
+          python - <<'PY'
+          import json, urllib.request
+          with urllib.request.urlopen("http://127.0.0.1:14112/api/health", timeout=5) as r:
+              data = json.load(r)
+          assert data["ok"] and data["data"]["mock"]
+          print("health ok", data["data"]["phase"])
+          PY
+          kill %1 || true

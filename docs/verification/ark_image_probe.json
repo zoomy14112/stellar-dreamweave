@@ -1,5 +1,5 @@
 {
-  "time": "2026-11-26T22:09:24+08:00",
+  "time": "2026-11-26T22:50:42+08:00",
   "conclusion": "存在失败项",
   "results": [
     {
@@ -10,11 +10,11 @@
       "notes": [
         "provider：placeholder",
         "降级：placeholder",
-        "尝试：ark: 401 AUTH_ERROR / AuthenticationError",
-        "服务端消息：The API key format is incorrect. Request id: 0217957021620358808fc7e9ca3b6569f64b75b5a4eb61eea20b9",
+        "尝试：ark: 404 ENDPOINT_NOT_FOUND / ModelNotOpen",
+        "服务端消息：Your account 2134976655 has not activated the model doubao-seedream-5-5-261028. Please activate the model service in the Ark Console. Request id: 021795704642276f4adc67380408827a42ccf664af7aaa29d5f4b",
         "当前返回的是占位图，不是真实生图"
       ],
-      "asset": "data/probe/probe_image_20261126_220924.svg"
+      "asset": "data/probe/probe_image_20261126_225042.svg"
     }
   ]
 }

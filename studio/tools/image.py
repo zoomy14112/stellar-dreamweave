@@ -1,6 +1,6 @@
 """OpenAI 兼容生图接口的客户端。
 
-P0 只验证“能生成一张图并落盘”；缓存、占位图、单资产重试在 P3 接入。
+GPT 兼容通道客户端；P3 起由 ImageRouter 统一接入缓存、占位与单资产重试。
 """
 
 from __future__ import annotations

@@ -27,6 +27,6 @@ studio/skills/<name>/
 - 六个 Skill 缺一个，系统拒绝启动并打印缺失目录；
 - 运行时把 `SKILL.md` 正文作为角色系统提示词的一部分，因此「改 Skill 即改行为」。
 
-## P1 状态
+## 接入状态
 
-`preprocess` / `screenwrite` / `supervise` 已接入文本流水线；`direct` / `illustrate` / `voice` 已文件化，P3 接入视觉小说。Skill 正文里的工具声明是**权限上限**，实际可用工具还取决于配置与阶段。
+`preprocess` / `screenwrite` / `supervise` 接入许愿与续写流水线；`direct` / `illustrate` / `voice` 接入视觉小说（导演/人物 subagent、ImageRouter 作画、CosyVoice2 配音）。Skill 正文里的工具声明是**权限上限**，实际可用工具还取决于配置与阶段。

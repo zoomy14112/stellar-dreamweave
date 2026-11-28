@@ -1,6 +1,6 @@
 """配置层：读取 .env、校验关键数值、生成不含密钥的公开摘要。
 
-P0 只做“读取 + 展示 + 探针”所需的部分；设置页的写回与导入在 P4 接入。
+读取 `.env`、校验、公开摘要与白名单写回；设置页与 `.env` 导入已接入。
 """
 
 from __future__ import annotations
@@ -9,7 +9,7 @@ import os
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, MutableMapping
+from typing import Any, Iterable, Mapping, MutableMapping
 
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_ENV_FILE = ROOT / ".env"
@@ -99,6 +99,140 @@ def _as_bool(env: MutableMapping[str, str], name: str, default: bool) -> bool:
     if raw in {"0", "false", "no", "off"}:
         return False
     raise ConfigError(f"{name} 必须是 true/false，当前为 {raw!r}")
+
+
+SETTINGS_GROUPS: list[dict[str, Any]] = [
+    {
+        "id": "main",
+        "label": "主模型",
+        "fields": [
+            {"key": "MAIN_API_URL", "label": "API URL", "type": "url"},
+            {"key": "MAIN_API_KEY", "label": "API Key", "type": "password", "secret": True},
+            {"key": "MAIN_MODEL", "label": "模型", "type": "text"},
+            {"key": "MAIN_PROTOCOL", "label": "协议", "type": "select", "choices": ["auto", "anthropic", "openai"]},
+            {"key": "MAIN_THINKING", "label": "thinking", "type": "select", "choices": ["off", "auto", "on"]},
+            {"key": "MAIN_TIMEOUT", "label": "超时（秒）", "type": "number"},
+            {"key": "MAIN_MAX_TOKENS", "label": "最大输出 token", "type": "number"},
+        ],
+    },
+    {
+        "id": "image",
+        "label": "图像模型",
+        "fields": [
+            {"key": "IMAGE_PROVIDER", "label": "主 provider", "type": "select", "choices": ["gpt", "ark"]},
+            {"key": "IMAGE_FALLBACK_PROVIDER", "label": "备用 provider", "type": "select", "choices": ["none", "gpt", "ark"]},
+            {"key": "IMAGE_FALLBACK_POLICY", "label": "回退策略", "type": "select", "choices": ["availability", "none"]},
+            {"key": "IMAGE_PLACEHOLDER_ON_FAILURE", "label": "失败用占位图", "type": "bool"},
+            {"key": "IMAGE_API_URL", "label": "GPT API URL", "type": "url"},
+            {"key": "IMAGE_API_KEY", "label": "GPT API Key", "type": "password", "secret": True},
+            {"key": "IMAGE_MODEL", "label": "GPT 模型", "type": "text"},
+            {"key": "IMAGE_SIZE", "label": "GPT 尺寸", "type": "text"},
+            {"key": "IMAGE_QUALITY", "label": "GPT 质量", "type": "text"},
+            {"key": "IMAGE_TIMEOUT", "label": "GPT 超时（秒）", "type": "number"},
+            {"key": "ARK_API_URL", "label": "方舟 API URL", "type": "url"},
+            {"key": "ARK_API_KEY", "label": "方舟 API Key", "type": "password", "secret": True},
+            {"key": "ARK_MODEL", "label": "方舟模型/Endpoint", "type": "text"},
+            {"key": "ARK_SIZE", "label": "方舟尺寸", "type": "text"},
+            {"key": "ARK_TIMEOUT", "label": "方舟超时（秒）", "type": "number"},
+            {"key": "ARK_WATERMARK", "label": "方舟水印", "type": "bool"},
+            {"key": "ARK_OUTPUT_FORMAT", "label": "方舟输出格式", "type": "select", "choices": ["png", "jpeg"]},
+            {"key": "ARK_BACKGROUND", "label": "方舟背景", "type": "select", "choices": ["auto", "transparent", "opaque"]},
+        ],
+    },
+    {
+        "id": "voice",
+        "label": "语音模型",
+        "fields": [
+            {"key": "VOICE_API_URL", "label": "API URL", "type": "url"},
+            {"key": "VOICE_API_KEY", "label": "API Key", "type": "password", "secret": True},
+            {"key": "VOICE_MODEL_1", "label": "主模型", "type": "text"},
+            {"key": "VOICE_MODEL_2", "label": "备用模型", "type": "text"},
+            {"key": "VOICE_TIMEOUT", "label": "超时（秒）", "type": "number"},
+        ],
+    },
+    {
+        "id": "search",
+        "label": "网络搜索",
+        "fields": [
+            {"key": "SEARCH_API_URL", "label": "API URL", "type": "url"},
+            {"key": "SEARCH_API_KEY", "label": "API Key", "type": "password", "secret": True},
+            {"key": "SEARCH_COUNT", "label": "每次条数", "type": "number"},
+            {"key": "SEARCH_FRESHNESS", "label": "时间范围", "type": "text"},
+            {"key": "SEARCH_TIMEOUT", "label": "超时（秒）", "type": "number"},
+        ],
+    },
+    {
+        "id": "app",
+        "label": "应用",
+        "fields": [
+            {"key": "APP_HOST", "label": "监听地址", "type": "text"},
+            {"key": "APP_PORT", "label": "端口", "type": "number"},
+        ],
+    },
+]
+
+WRITABLE_ENV_KEYS = {
+    field["key"] for group in SETTINGS_GROUPS for field in group["fields"]
+}
+
+
+def _env_quote(value: str) -> str:
+    text = str(value)
+    if not text:
+        return ""
+    if any(char in text for char in " #\t\r\n\"'"):
+        return '"' + text.replace("\\", "\\\\").replace('"', '\\"') + '"'
+    return text
+
+
+def write_env_file(
+    path: Path,
+    updates: Mapping[str, str],
+    *,
+    clear: Iterable[str] = (),
+) -> dict[str, str]:
+    """按白名单安全写回 `.env`，保留注释与未提交的键；密钥只落本地文件。"""
+    unknown = sorted(set(updates) - WRITABLE_ENV_KEYS)
+    clear_set = {key for key in clear if key in WRITABLE_ENV_KEYS}
+    if unknown:
+        raise ConfigError("不允许写入这些环境变量：" + ", ".join(unknown))
+    clean: dict[str, str] = {}
+    for key, value in updates.items():
+        text = str(value if value is not None else "")
+        if "\n" in text or "\r" in text or "\x00" in text:
+            raise ConfigError(f"{key} 不能包含换行或空字节")
+        clean[key] = text.strip()
+    path = Path(path)
+    lines = path.read_text(encoding="utf-8").splitlines() if path.is_file() else []
+    replaced: set[str] = set()
+    output: list[str] = []
+    pattern = re.compile(r"^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=")
+    for line in lines:
+        match = pattern.match(line.strip())
+        if match:
+            key = match.group(1)
+            if key in clear_set:
+                continue
+            if key in clean:
+                output.append(f"{key}={_env_quote(clean[key])}")
+                replaced.add(key)
+                continue
+        output.append(line)
+    for key, value in clean.items():
+        if key not in replaced:
+            output.append(f"{key}={_env_quote(value)}")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    try:
+        temp.write_text("\n".join(output).rstrip() + "\n", encoding="utf-8")
+        try:
+            temp.chmod(0o600)
+        except OSError:
+            pass
+        os.replace(temp, path)
+    finally:
+        temp.unlink(missing_ok=True)
+    return clean
 
 
 @dataclass(frozen=True)
@@ -299,6 +433,64 @@ class Settings:
                 "mock": self.mock,
             },
         }
+
+    def public_settings(self) -> dict[str, Any]:
+        """设置页用：非密钥返回原值，密钥只返回掩码与是否已配置。"""
+        groups: list[dict[str, Any]] = []
+        values = {
+            "MAIN_API_URL": self.main_api_url,
+            "MAIN_API_KEY": self.main_api_key,
+            "MAIN_MODEL": self.main_model,
+            "MAIN_PROTOCOL": self.main_protocol,
+            "MAIN_THINKING": self.main_thinking,
+            "MAIN_TIMEOUT": self.main_timeout,
+            "MAIN_MAX_TOKENS": self.main_max_tokens,
+            "IMAGE_PROVIDER": self.image_provider,
+            "IMAGE_FALLBACK_PROVIDER": self.image_fallback_provider,
+            "IMAGE_FALLBACK_POLICY": self.image_fallback_policy,
+            "IMAGE_PLACEHOLDER_ON_FAILURE": self.image_placeholder_on_failure,
+            "IMAGE_API_URL": self.image_api_url,
+            "IMAGE_API_KEY": self.image_api_key,
+            "IMAGE_MODEL": self.image_model,
+            "IMAGE_SIZE": self.image_size,
+            "IMAGE_QUALITY": self.image_quality,
+            "IMAGE_TIMEOUT": self.image_timeout,
+            "ARK_API_URL": self.ark_api_url,
+            "ARK_API_KEY": self.ark_api_key,
+            "ARK_MODEL": self.ark_model,
+            "ARK_SIZE": self.ark_size,
+            "ARK_TIMEOUT": self.ark_timeout,
+            "ARK_WATERMARK": self.ark_watermark,
+            "ARK_OUTPUT_FORMAT": self.ark_output_format,
+            "ARK_BACKGROUND": self.ark_background,
+            "VOICE_API_URL": self.voice_api_url,
+            "VOICE_API_KEY": self.voice_api_key,
+            "VOICE_MODEL_1": self.voice_model_1,
+            "VOICE_MODEL_2": self.voice_model_2,
+            "VOICE_TIMEOUT": self.voice_timeout,
+            "SEARCH_API_URL": self.search_api_url,
+            "SEARCH_API_KEY": self.search_api_key,
+            "SEARCH_COUNT": self.search_count,
+            "SEARCH_FRESHNESS": self.search_freshness,
+            "SEARCH_TIMEOUT": self.search_timeout,
+            "APP_HOST": self.host,
+            "APP_PORT": self.port,
+        }
+        for group in SETTINGS_GROUPS:
+            fields = []
+            for field in group["fields"]:
+                key = field["key"]
+                raw = values.get(key, "")
+                secret = bool(field.get("secret"))
+                fields.append(
+                    {
+                        **field,
+                        "value": mask_secret(str(raw)) if secret else raw,
+                        "configured": bool(str(raw).strip()),
+                    }
+                )
+            groups.append({"id": group["id"], "label": group["label"], "fields": fields})
+        return {"groups": groups, "missing": self.missing()}
 
     def missing(self) -> list[str]:
         missing: list[str] = []

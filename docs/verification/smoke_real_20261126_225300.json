@@ -1,0 +1,41 @@
+{
+  "time": "2026-11-26T22:53:00+08:00",
+  "mock": false,
+  "models": {
+    "main": "deepseek-flash",
+    "image": "gpt-image-2",
+    "voice": "FunAudioLLM/CosyVoice2-0.5B"
+  },
+  "records": [
+    {
+      "mode": "vn",
+      "project_id": "20261126_222952_wish_3981",
+      "status": "done",
+      "scenes": 3,
+      "dialogue": 1,
+      "art": 3,
+      "voice": 1,
+      "verify": {
+        "ok": true,
+        "errors": [],
+        "missing": [
+          "backgrounds/S03.png",
+          "characters/CH-002.png",
+          "characters/CH-003.png"
+        ],
+        "dir": "vn"
+      },
+      "cost": {
+        "text_calls": 26,
+        "images": 3,
+        "tts_chars": 3,
+        "searches": 0
+      },
+      "seconds": 0.0,
+      "output": "vn/index.html",
+      "play": "/vn/20261126_222952_wish_3981/index.html",
+      "ok": true
+    }
+  ],
+  "ok": true
+}

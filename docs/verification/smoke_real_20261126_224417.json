@@ -1,0 +1,40 @@
+{
+  "time": "2026-11-26T22:44:17+08:00",
+  "mock": false,
+  "models": {
+    "main": "deepseek-flash",
+    "image": "gpt-image-2",
+    "voice": "FunAudioLLM/CosyVoice2-0.5B"
+  },
+  "records": [
+    {
+      "mode": "wish",
+      "project_id": "20261126_224233_wish_92ae",
+      "status": "done",
+      "quality": {
+        "verdict": "needs_user",
+        "score": 80
+      },
+      "chapters": [
+        {
+          "id": "C01",
+          "title": "雨夜来客",
+          "score": 82,
+          "rounds": 3,
+          "chars": 1188,
+          "status": "pass"
+        }
+      ],
+      "cost": {
+        "text_calls": 14,
+        "images": 0,
+        "tts_chars": 0,
+        "searches": 0
+      },
+      "seconds": 104.1,
+      "output": "manuscript/full.md",
+      "ok": true
+    }
+  ],
+  "ok": true
+}

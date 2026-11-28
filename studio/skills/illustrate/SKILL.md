@@ -12,7 +12,7 @@ schema: schema.json
 
 # 作画 Skill
 
-> P1 已文件化，P3 接入视觉小说。
+> 已接入视觉小说：ImageRouter（GPT 主用 + 方舟备用 + 占位）、缓存与资产清单。
 
 ## 定位
 

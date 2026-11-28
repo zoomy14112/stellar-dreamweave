@@ -1,0 +1,18 @@
+{
+  "time": "2026-11-26T22:42:16+08:00",
+  "mock": false,
+  "models": {
+    "main": "deepseek-flash",
+    "image": "gpt-image-2",
+    "voice": "FunAudioLLM/CosyVoice2-0.5B"
+  },
+  "records": [
+    {
+      "mode": "wish",
+      "ok": false,
+      "error": "PipelineError: 终审未通过",
+      "seconds": 107.2
+    }
+  ],
+  "ok": false
+}

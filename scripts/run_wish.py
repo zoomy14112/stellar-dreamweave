@@ -70,6 +70,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="非交互回答澄清问题，可重复",
     )
     parser.add_argument("--live", action="store_true", help="调用真实主模型（默认 Mock）")
+    parser.add_argument(
+        "--accept-warnings",
+        action="store_true",
+        help="两轮审查仍有非阻断问题时继续（质量报告会保留问题）",
+    )
     parser.add_argument("--base-root", type=Path, help="项目存放目录（默认 data/projects）")
     parser.add_argument("--quiet", action="store_true", help="不打印逐阶段进度")
     return parser
@@ -198,6 +203,7 @@ def main(argv: list[str] | None = None) -> int:
             clarification_answers=answers,
             assume_defaults=not args.no_assume_defaults,
             on_clarify=ask_clarification if args.interactive_clarify else None,
+            accept_warnings=args.accept_warnings,
         )
         result = pipeline.run(brief, params)
 

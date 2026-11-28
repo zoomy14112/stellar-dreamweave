@@ -10,6 +10,7 @@ from app.settings import (
     load_env_file,
     mask_secret,
     parse_env_text,
+    write_env_file,
 )
 
 
@@ -211,6 +212,48 @@ class SettingsTests(unittest.TestCase):
         )
         self.assertFalse(settings.public()["main"]["configured"])
         self.assertIn("MAIN_API_KEY", settings.missing())
+
+    def test_write_env_file_preserves_comments_and_quotes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / ".env"
+            path.write_text("# keep\nIMAGE_MODEL=old-image\nMAIN_MODEL=old\n", encoding="utf-8")
+            write_env_file(
+                path,
+                {"MAIN_MODEL": "new model", "ARK_API_KEY": "secret"},
+                clear=("IMAGE_MODEL",),
+            )
+            text = path.read_text(encoding="utf-8")
+            self.assertIn("# keep", text)
+            self.assertIn('MAIN_MODEL="new model"', text)
+            self.assertIn("ARK_API_KEY=secret", text)
+            self.assertNotIn("IMAGE_MODEL=old-image", text)
+            parsed = parse_env_text(text)
+            self.assertEqual(parsed["MAIN_MODEL"], "new model")
+            self.assertEqual(parsed["ARK_API_KEY"], "secret")
+
+    def test_write_env_file_rejects_unknown_and_newline(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / ".env"
+            with self.assertRaises(ConfigError):
+                write_env_file(path, {"UNKNOWN": "x"})
+            with self.assertRaises(ConfigError):
+                write_env_file(path, {"MAIN_MODEL": "x\ny"})
+
+    def test_public_settings_masks_secret(self) -> None:
+        settings = self._settings(
+            "MAIN_API_KEY=sk-super-secret-9999\n"
+            "MAIN_API_URL=https://api.example\n"
+            "MAIN_MODEL=m\n"
+        )
+        payload = settings.public_settings()
+        fields = {
+            field["key"]: field
+            for group in payload["groups"]
+            for field in group["fields"]
+        }
+        self.assertTrue(fields["MAIN_API_KEY"]["configured"])
+        self.assertNotIn("sk-super-secret-9999", repr(payload))
+        self.assertTrue(fields["MAIN_API_KEY"]["value"].startswith("****"))
 
     def test_mask_secret(self) -> None:
         self.assertEqual(mask_secret(""), "")

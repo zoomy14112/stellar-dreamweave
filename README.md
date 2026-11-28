@@ -1,168 +1,179 @@
 # 星辰织影 / Stellar Dreamweave
 
-从一句愿望，到一部可以玩的视觉小说。一个本地运行、浏览器交互的全自动创作系统，由六个角色 Skill 分工协作：预处理、编剧、监督、导演、作画、配音。
+从一句愿望或一篇完整小说，到一部可以玩的故事。一个本地运行、浏览器交互的全自动创作系统，由六个角色 Skill 分工协作：预处理、编剧、监督、导演、作画、配音。
 
-> 当前进度：**P2 质量闭环与记忆**。许愿式创作、主动澄清、设定变更审批、制作人多轮对话与只读项目检查器已可用；残篇续写与视觉小说将在 P3 接入，完整 Web 创建页在 P4。
+> 当前进度：**P5 测试与真实冒烟已完成**。三种模式（许愿 / 残篇续写 / 视觉小说）、完整 Web 工坊、离线播放器、设置与项目管理均已接入。
 
 ## 快速开始
 
 ```bash
 # 1. 配置密钥（可跳过，先用 Mock 模式）
 cp .env.example .env
-# 编辑 .env，填入 MAIN_* / IMAGE_* / VOICE_* / SEARCH_* 的 Key
+# 编辑 .env，填入 MAIN_* / IMAGE_* / VOICE_* / SEARCH_*；方舟备用填 ARK_*
+chmod 600 .env
 
-# 2. 启动 Web 骨架（默认 http://127.0.0.1:14112）
+# 2. 启动 Web 工坊（默认 http://127.0.0.1:14112）
 python run.py
+# 无密钥 / 无外部调用：
+python run.py --mock
 
-# 3. 许愿流水线：默认 Mock，无密钥、无网络
-python scripts/run_wish.py --quiet
-
-# 4. 制作人多轮对话（把 <id> 换成上一步输出的项目 ID）
-python scripts/chat_project.py --project <id> --message "第2章为什么被打回？"
-
-# 5. 只读项目检查器
-# 浏览器打开 http://127.0.0.1:14112/inspect.html
+# 3. 浏览器完成三种模式
+#    #/new/wish      许愿式创作
+#    #/new/continue  残篇续写
+#    #/new/vn        视觉小说（粘贴完整小说全文，再改编/作画/配音/构建）
 ```
 
-默认端口为 **14112**，可用 `--port` 临时覆盖。真实模型加 `--live`。
+默认端口 **14112**，可用 `--port` 临时覆盖。Web 工坊里的运行模式由启动参数决定：`--mock` 全程不调用外部 API；不加 `--mock` 时使用 `.env` 中的真实配置。
 
-## P2 已实现
+## 三种模式
 
-- **主动澄清**：预处理产出问题 → 用户回答/默认值 → 写入 `state/clarification.json` 与 `state/decisions.json`；没有回答且不加默认时暂停为 `needs_clarification`；
-- **设定变更审批**：编剧在 `world_updates` 提案，监督通过的章节才由编排器写入 `bible/canon_updates.jsonl` 与圣经；重复/无效更新拒绝并留痕；
-- **用户画像**：`data/profiles/presets.json` 提供网文读者 / 文学创作者 / 视觉小说玩家，`--profile` 可用；
-- **制作人多轮对话**：`chat_project.py` 维护 `chat.jsonl`，注入项目快照、质量、决策与最近 8 轮；P2 只读问答；
-- **只读项目检查器**：`/inspect.html` 查看质量、上下文清单、正文、对话与决策；上下文清单可一键导出 JSON；
-- **质量报告增强**：章节轮次/分数、问题修复状态、设定变更、澄清决策、审查记录；
-- **质量闭环**：定向重写、复审、两轮失败暂停为 `needs_user`，并记录暂停原因。
+### 许愿式创作
 
-一次 Mock 运行的产物在 `data/projects/<id>/`：
-
-```
-manuscript/full.md            成稿
-quality.md / quality.json     质量报告（含设定变更与澄清决策）
-review/issues.jsonl           每轮审查与修复记录
-state/decisions.json          澄清、暂停、设定拒绝等决策留痕
-state/clarification.json      澄清问题与回答
-bible/canon_updates.jsonl     设定变更审批记录
-chat.jsonl                    制作人对话
-logs/agent-*.jsonl            模型调用/Agent 运行日志
-logs/context_*.json           每次生成的上下文清单
-drafts/rejected/              被拒草稿
-```
-
-验收记录：`docs/verification/p1_mock.md`（P1 成稿与质量）与 `docs/verification/p2_memory.md`（P2 澄清/设定变更/对话/检查器）。
-
-## P1 已实现
-
-- **六个 Skill 文件化**：`studio/skills/{preprocess,screenwrite,supervise,direct,illustrate,voice}/SKILL.md` + `schema.json`；
-- **Skill 加载器**：解析受限 YAML frontmatter、校验 schema、缺一个拒绝启动；
-- **SubAgent 运行时**：上下文包、JSON 动作协议、工具循环、schema 校验/重试、JSONL 日志、上下文清单；
-- **三个角色接入**：预处理 → 圣经/人设/风格/大纲；编剧 → 正文 + 元信息块；监督 → 证据化裁决与复审；
-- **许愿流水线**：预处理 → 澄清 → 圣经审查 → 大纲审查 → 逐章写作 ⇄ 打回重写 → 成稿 → 终审 → 质量报告；
-- **项目持久化**：`project.json`、圣经、章节、被拒草稿、审查记录、状态、成本、检查点；
-- **Mock 演示**：固定 3 章故事，第 2 章故意被打回一次，演示「打回 → 定向重写 → 复审通过」；
-- **参数映射**：0–100 滑杆 → 分角色 temperature（预处理 0.3 / 编剧 0.6 / 监督 0.1 @ dial=50）。
-
-## P0 已实现
-
-- 前后端分离：`web/` 纯静态 HTML/CSS/JS，`app/` Python 标准库 HTTP 服务；
-- `/api/health` 健康检查：返回版本、阶段、端口、模型配置是否齐全（不返回密钥）；
-- Anthropic Messages / OpenAI Chat Completions 双协议适配，URL 自动识别；
-- 文本客户端：超时、退避重试、`x-api-key → Bearer` 鉴权回退、`thinking` 字段回退、错误脱敏；
-- 生图 / 语音 / 搜索三个最小客户端，供探针与后续阶段复用；
-- 四类服务探针脚本与报告（`docs/verification/probe.md`）；
-- 路径沙箱、统一错误结构、CSP 安全头。
-
-### 图像模型试换（2026-11-26）
-
-- `gpt-image-1.5`：404，服务端说该模型未绑定任何账号；
-- `gpt-image-2.5-flare`：503 `upstream failed`；
-- `gpt-image-2.5-sunburst`：503 `No available compatible accounts`；
-- `gpt-image-2`：**已多次成功**；2026-11-26 21:26 四类完整探针通过（1.86 MB / 60.6s，金色星形图有效）；此前曾有 502/503，按“账户池间歇可用”管理。
-
-默认已切到 **`gpt-image-2`**；当前通道可用，但 P3 仍保留重试与占位图兜底。完整记录见 `docs/verification/image_model_trials.md`。
-
-### 生图双备案（适配层已接入，作画流程待 P3）
-
-- **现有 GPT 通道保留为主用**：`IMAGE_*` 配置与 `gpt-image-2` 行为不变；2026-11-26 复测通过（2.0 MB / 60.7s）；
-- **火山方舟 Ark 作为可切换备用**：使用独立 `ARK_*`，不覆盖 GPT；参数为 `watermark=false`、`background`、`output_format=png`，不发送 `quality`/`n`；
-- **统一 `ImageRouter`**：主用失败按策略回退一次；两条都失败时返回占位 SVG，视觉小说构建不中断；内容审核/参数错误不回退、不伪装成缺图；
-- **当前阻塞**：方舟真实调用返回 401 `The API key format is incorrect`；`.env` 里的值很可能是 Key 名称而不是 Key 值，需换成控制台完整 Key 值后再做真实出图验收（Mock 合同测试已通过）；
-- 详细契约、能力矩阵、回退规则、实现与验证记录见 [docs/image_providers.md](docs/image_providers.md)。
-
-## 常用命令
+一句愿望 → 预处理（圣经/人物/风格/大纲）→ 澄清 → 圣经审查 → 大纲审查 → 逐章写作 ⇄ 监督打回 → 成稿 → 终审 → 质量报告。
 
 ```bash
-# 用户画像 / 交互澄清 / 非交互回答
-python scripts/run_wish.py --profile 网文读者 --interactive-clarify
-python scripts/run_wish.py --no-assume-defaults --answer q1=反转
-
-# 制作人对话
-python scripts/chat_project.py --project <id>
-python scripts/chat_project.py --project <id> --live
-
-# 探针
-python scripts/probe_models.py --dry-run
-python scripts/probe_models.py --all --yes
-
-# 测试
-python tests/run_all.py
+python scripts/run_wish.py --quiet                       # Mock
+python scripts/run_wish.py --live --chapters 1           # 真实模型
+python scripts/run_wish.py --live --accept-warnings      # 非阻断问题继续
 ```
 
-## 测试
+### 残篇续写
 
-当前 **152 项**测试：P0 的 `.env`/协议/JSON/沙箱/服务器/客户端，P1 的 Skill 加载、参数映射、JSON Schema、上下文裁剪、项目持久化、确定性校验、Mock 全流程与工具循环，P2 的澄清、设定变更、画像预设、制作人对话与检查器 API，以及生图双 provider 的合同、回退与占位测试。
+原文逐字冻结（`manuscript/original.md` + SHA-256）→ 风格指纹 → 续写契约 → 逐章续写 ⇄ 监督 → 原文 + 续写合并 → 质量报告。
 
-## 目录
-
+```bash
+python scripts/run_continue.py --original-file draft.md --chapters 1
+python scripts/run_continue.py --live --original-file draft.md --accept-warnings
 ```
-app/                   Web 后端：服务器、路由、配置、安全
-app/routes/projects.py 只读检查器 API
-studio/                创作引擎
-studio/skills/         六个角色 Skill（SKILL.md + schema.json）
-studio/agents/         SubAgent 运行时、三个角色、制作人
-studio/pipeline/       许愿流水线与质量报告
-studio/memory/         项目、上下文、画像、澄清、设定变更、对话
-studio/validators/     确定性规则校验
-studio/llm/            协议、客户端、Mock/真实后端
-studio/tools/          生图 / 语音 / 搜索 / 工具注册表
-web/                   前端：首页、项目检查器、CSS/JS/SVG
-scripts/               探针、许愿 CLI、制作人对话、后续打包
-tests/                 单元与集成测试
-data/projects/         运行期项目（git 忽略）
-data/profiles/         默认画像与三种预设
-docs/verification/     探针、图像试换与验收记录
-docs/image_providers.md 生图双备案设计、实现与验证记录
+
+### 视觉小说
+
+**输入必须是完整小说全文**（或已完成项目的成稿）；系统不会把一句愿望自动扩写成小说。
+
+用户提供的完整小说 → 导演/人物 subagent 场景改编 → VN 脚本校验 → 作画（GPT 主用 + 方舟备用 + 占位）→ 配音（CosyVoice2，缓存/缺音）→ 构建内嵌播放器 → 资源完整性校验。
+
+```bash
+python scripts/run_vn.py --novel-file novel.md --tier preview --voice key
+python scripts/run_vn.py --novel "这里是完整小说全文……" --tier preview
+python scripts/run_vn.py --project <id> --live --tier preview --voice key
 ```
+
+产物：
+
+```text
+data/projects/<id>/vn/
+  index.html          双击可玩，脚本与引擎已内嵌
+  index_single.html   单文件版（资源小于 30MB 时）
+  script.json         VN 脚本
+  assets/             背景 / 立绘 / 音频（相对路径）
+  assets.json         资源清单与缺失项
+  assets_manifest.json
+  voice_manifest.json
+  build.json          构建与校验结果
+```
+
+播放器能力：标题页、点击/空格/回车推进、打字机、自动、跳过、回想、3 槽存读档（localStorage）、音量/全屏、移动端、键盘可访问。`file://` 下不依赖 `fetch`、CDN 或外部字体。
+
+## Web 工坊
+
+单页应用，hash 路由：
+
+| 路由 | 页面 |
+|---|---|
+| `#/` | 创作台、最近项目、服务状态 |
+| `#/new/wish` / `#/new/continue` / `#/new/vn` | 新建项目 |
+| `#/projects` | 项目列表 |
+| `#/project/:id` | 工作台：阶段时间线、SSE 进度、成本、决策 |
+| `#/project/:id/manuscript` | 正文阅读 / 编辑 / 立即复审 |
+| `#/project/:id/quality` | 质检报告、问题列表、Markdown |
+| `#/project/:id/vn` | 视觉小说试玩、资产网格、重建/导出 |
+| `#/project/:id/bible` | 圣经 JSON 编辑（标记 stale） |
+| `#/project/:id/context` | 上下文清单 |
+| `#/project/:id/chat` | 制作人多轮对话 |
+| `#/skills` | 六个 Skill 正文与 schema |
+| `#/settings` | 五组配置、连接测试、`.env` 导入 |
+
+后端 API 统一返回 `{"ok": true, "data": ...}` 或 `{"ok": false, "error": {...}}`；支持项目创建/启动/取消/澄清/对话/导出/删除、章节与圣经保存、章节复审、SSE 事件、文件沙箱、设置读写与 `.env` 导入、技能/风格/画像。
+
+## 六个 Skill
+
+| Skill | 角色 | 接入 |
+|---|---|---|
+| `preprocess` | 预处理 | 圣经、人设、风格、大纲、澄清 |
+| `screenwrite` | 编剧 | 逐章正文 + 元信息/世界更新 |
+| `supervise` | 监督 | 圣经/大纲/逐章/终审，证据化问题 |
+| `direct` | 导演 | 场景节拍、台词、调度、人物 subagent |
+| `illustrate` | 作画 | VN 资产提示词、ImageRouter、缓存/占位 |
+| `voice` | 配音 | 选角、清洗、TTS、缓存/缺音 |
+
+人物 subagent 隔离人格卡、关系、知识边界与记忆；导演合并台词与调度，不替人物说话。
 
 ## 配置
 
-`.env` 中的密钥只在后端读取，页面只显示「已配置 / 未配置」。主要变量见 `.env.example`。
+`.env` 中的密钥只在后端读取；页面只显示掩码/是否配置。
 
 | 变量 | 说明 |
 |---|---|
 | `MAIN_API_URL` / `MAIN_API_KEY` / `MAIN_MODEL` | 主模型 |
-| `MAIN_PROTOCOL` | `auto` / `anthropic` / `openai` |
-| `MAIN_THINKING` | `off`（默认，保证 temperature 生效）/ `auto` / `on` |
-| `IMAGE_*` | 生图模型（当前默认 `gpt-image-2`） |
-| `IMAGE_PROVIDER` / `IMAGE_FALLBACK_PROVIDER` | 生图主用/备用（主用默认 `gpt`，备用按需 `ark`；`none` 关闭备用） |
-| `ARK_*` | 方舟备用通道：Key、Model、尺寸、水印、输出格式、背景 |
-| `VOICE_*` | 语音模型（CosyVoice2 / MOSS） |
+| `MAIN_PROTOCOL` / `MAIN_THINKING` / `MAIN_TIMEOUT` | 协议、thinking、超时 |
+| `IMAGE_PROVIDER` / `IMAGE_FALLBACK_PROVIDER` | 生图主用 / 备用（`gpt` / `ark` / `none`） |
+| `IMAGE_*` | GPT 兼容通道（默认 `gpt-image-2`） |
+| `ARK_*` | 方舟 Seedream 备用通道 |
+| `VOICE_*` | CosyVoice2 / MOSS |
 | `SEARCH_*` | 博查搜索 |
-| `APP_HOST` / `APP_PORT` | 监听地址与端口（默认 14112） |
+| `APP_HOST` / `APP_PORT` | 监听地址 / 端口（默认 14112） |
+
+`.env.example` 是模板，`ARK_API_KEY=*` 表示未配置。设置页保存时只写白名单键，密钥字段回传掩码时不会覆盖真实值。
+
+## 测试与验收
+
+```bash
+python tests/run_all.py                 # 181 项单元/集成测试
+python tests/scenarios/run.py --mock    # 19 个场景，生成 docs/scenario_test_report.md
+python scripts/probe_models.py --all --yes
+python scripts/smoke_real.py --mode all
+```
+
+当前证据：
+
+- `docs/verification/p5_probe.md`：四类服务真实探针通过；
+- `docs/scenario_test_report.md`：19/19 场景通过；
+- `docs/verification/p5_real_smoke.md`：三模式真实冒烟（许愿 104.1s / 残篇 46.8s / VN 3 图 + 1 音频，verify ok）；
+- `docs/verification/p1_mock.md`、`p2_memory.md`：P1/P2 验收；
+- `docs/verification/ark_image_probe.md`：方舟 Key 鉴权通过，但账号未开通 Seedream 模型（404 `ModelNotOpen`）。
+
+## 目录
+
+```text
+app/                    Web 后端：服务器、路由、配置、任务队列、安全
+app/routes/             项目/设置/技能/画像/任务运行器
+studio/skills/          六个角色 Skill（SKILL.md + schema.json）
+studio/agents/          SubAgent、三角色、导演、人物 subagent、制作人
+studio/pipeline/        许愿 / 残篇 / VN / 质量 / 取消
+studio/memory/          项目、上下文、画像、澄清、设定变更、对话
+studio/tools/           生图路由、方舟、占位、作画、配音、搜索、TTS
+studio/vn/              VN 脚本校验、播放器模板、构建/导出
+studio/validators/      确定性规则校验
+studio/llm/             协议、客户端、Mock/真实后端
+web/                    单页工坊（HTML/CSS/JS，无构建工具、无 CDN）
+scripts/                CLI、探针、真实冒烟
+tests/                  单元 / 集成 / 19 场景
+data/projects/          运行期项目（git 忽略）
+docs/                   设计、验收与测试证据
+```
+
+## 安全边界
+
+- 密钥只进本地 `.env`（`chmod 600`），不进入日志、报告、示例、前端或 zip；`.gitignore` 忽略 `.env` 与 `.env.*`。
+- 所有项目文件访问走 `Project.path` / `safe_join`，拒绝绝对路径、`..`、空字节；静态文件只服务 `web/`。
+- 生成 VN 的所有故事文本使用 `textContent`；内嵌 JSON 转义 `</script>`；构建后检查无 `fetch`/外部 URL。
+- 上传限制：JSON 8 MB、单文件 20 MB、章节文本 200k 字符；PDF 用 `mutool` 抽取，失败给明确提示。
+- 内容审核/参数错误不回退到另一家 provider，也不伪装成缺图。
 
 ## 当前边界
 
-- 许愿式创作与 P2 记忆/质量闭环已接入；残篇续写、视觉小说、作画、配音在 P3 接入；完整 Web 创建页与设置页在 P4 接入；
-- 用户决策的**自动执行/恢复**（force accept、手动编辑后继续）留到 P4；P2 先做决策留痕与暂停；
-- 制作人对话目前只读，不会修改项目文件；
-- `direct` / `illustrate` / `voice` 三个 Skill 已文件化，但尚未接入运行时；
-- 图像服务当前可用（`gpt-image-2` 复测通过，2.0 MB / 60.7s）；历史上有间歇 502/503，P3 仍保留重试与占位图兜底。
-- 生图双备案适配层已接入：GPT 主用保留、方舟 Ark 备用、占位兜底；方舟真实出图待有效 Key 值；作画流程在 P3 接入（见 `docs/image_providers.md`）。
-
-## 后续
-
-- P3：残篇续写、视觉小说改编、导演/人物 subagent、作画、配音、离线播放器；
-- P4：完整设置页、Web 创建页、项目管理、用户决策执行与导出；
-- 后续：Windows 发行版与课程报告（暂不执行）。
+- 方舟 Ark 的 Key 鉴权已通过，但账号 2134976655 尚未开通任何 Seedream 图片模型；当前真实作画使用 GPT `gpt-image-2`，方舟作为合同测试完成的备用通道。
+- 预览档 VN 会按档位限制背景/立绘数量，未生成项用占位图并在 `assets.json.missing` 标记。
+- 制作人对话目前以只读问答为主；修改指令会记录为决策，不自动改写正文。
+- 恢复任务采用“重新启动流水线”的保守策略，未做逐阶段断点续跑；已有产物与决策会保留。
+- 用户测试与课程报告（P6/P7）不在本次范围内。

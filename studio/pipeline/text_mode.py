@@ -22,6 +22,7 @@ from studio.memory.clarification import (
 from studio.memory.profile import Profile
 from studio.memory.project import Project
 from studio.params import ProjectParams
+from studio.pipeline.cancel import PipelineCancelled
 from studio.pipeline.quality import build_quality, render_quality_markdown
 from studio.skills_loader import Skill, load_all_skills
 from studio.validators.rules import is_blocking, validate_chapter_text, validate_bible
@@ -78,6 +79,8 @@ class WishPipeline:
         clarification_answers: dict[str, str] | None = None,
         assume_defaults: bool = True,
         on_clarify: Callable[[list[dict[str, Any]]], dict[str, str]] | None = None,
+        cancel_event: Any = None,
+        accept_warnings: bool = False,
     ) -> None:
         self.project = project
         self.backend = backend
@@ -90,6 +93,9 @@ class WishPipeline:
         self.clarification_answers = dict(clarification_answers or {})
         self.assume_defaults = bool(assume_defaults)
         self.on_clarify = on_clarify
+        self.cancel_event = cancel_event
+        self.accept_warnings = bool(accept_warnings)
+        self.accepted_warnings: list[dict[str, Any]] = []
         self.clarification_decisions: list[dict[str, Any]] = []
         self.canon_updates: list[dict[str, Any]] = []
         self.preprocessor = PreprocessorAgent(
@@ -116,7 +122,29 @@ class WishPipeline:
         self.reviews: list[dict[str, Any]] = []
         self.chapters: list[dict[str, Any]] = []
 
+    def _check_cancel(self, stage: str) -> None:
+        if self.cancel_event is not None and self.cancel_event.is_set():
+            raise PipelineCancelled(stage)
+
+    def _can_accept_warnings(self, review: Review) -> bool:
+        return self.accept_warnings and not any(
+            issue.severity == "blocker" for issue in review.issues
+        )
+
+    def _accept_warnings(self, stage: str, review: Review) -> None:
+        record = {
+            "stage": stage,
+            "artifact_id": review.artifact_id,
+            "score": review.score,
+            "issues": [issue.id for issue in review.issues],
+            "summary": review.summary,
+        }
+        self.accepted_warnings.append(record)
+        self.project.record_decision("accept_warnings", record)
+        self._emit(stage, f"接受 {len(review.issues)} 条非阻断警告，继续")
+
     def _emit(self, stage: str, message: str, **data: Any) -> None:
+        self._check_cancel(stage)
         if self.on_event is not None:
             try:
                 self.on_event(stage, message, data)
@@ -177,6 +205,7 @@ class WishPipeline:
         brief = str(brief if brief is not None else self.project.read_text("input/brief.md")).strip()
         current_stage = "intake"
         try:
+            self._check_cancel(current_stage)
             self.project.set_status("running")
             self.project.update_stage("intake", "done")
             self._emit("intake", "创作简报已接收")
@@ -273,11 +302,14 @@ class WishPipeline:
                 review2 = self.supervisor.review_bible(self.bible)
                 self._record("bible", review2, 2)
                 if review2.verdict != "pass":
-                    self._needs_user(
-                        stage="bible_review",
-                        message="圣经两轮审查仍未通过",
-                        review=review2,
-                    )
+                    if self._can_accept_warnings(review2):
+                        self._accept_warnings("bible_review", review2)
+                    else:
+                        self._needs_user(
+                            stage="bible_review",
+                            message="圣经两轮审查仍未通过",
+                            review=review2,
+                        )
                 review = review2
             self.project.update_stage("bible_review", "done", message=review.summary)
             self._emit("bible_review", f"圣经审查通过（{review.score}）")
@@ -296,18 +328,30 @@ class WishPipeline:
                 outline_review2 = self.supervisor.review_outline(self.bible)
                 self._record("outline", outline_review2, 2)
                 if outline_review2.verdict != "pass":
-                    self._needs_user(
-                        stage="outline_review",
-                        message="大纲两轮审查仍未通过",
-                        review=outline_review2,
-                    )
+                    if self._can_accept_warnings(outline_review2):
+                        self._accept_warnings("outline_review", outline_review2)
+                    else:
+                        self._needs_user(
+                            stage="outline_review",
+                            message="大纲两轮审查仍未通过",
+                            review=outline_review2,
+                        )
                 outline_review = outline_review2
             self.project.update_stage("outline_review", "done", message=outline_review.summary)
             self._emit("outline_review", f"大纲审查通过（{outline_review.score}）")
 
             state = self.project.load_story_state()
             previous_tail = ""
-            plans = self.bible.chapter_plans()
+            all_plans = self.bible.chapter_plans()
+            plans = all_plans[: max(1, int(params.chapters))]
+            if len(plans) != len(all_plans):
+                # 用户要求少于预处理大纲时，把圣经大纲裁到实际要写的章节，
+                # 否则终审会把“未写后续章节”判成结构不完整。
+                self.bible.outline = {
+                    **dict(self.bible.outline),
+                    "chapters": [plan.to_dict() for plan in plans],
+                }
+                self.project.save_bible(self.bible)
             for index, plan in enumerate(plans, 1):
                 current_stage = f"chapter_{index:02d}"
                 self.project.update_stage(current_stage, "running", message=f"第{index}章")
@@ -376,21 +420,24 @@ class WishPipeline:
                     self._record(plan.id, review, rounds)
 
                 if review.verdict != "pass":
-                    self.chapters.append(
-                        {
-                            "id": plan.id,
-                            "title": plan.title,
-                            "score": review.score,
-                            "rounds": rounds,
-                            "chars": len(draft.text),
-                            "status": "needs_user",
-                        }
-                    )
-                    self._needs_user(
-                        stage=current_stage,
-                        message=f"第{index}章在 {self.max_revision_rounds} 轮内仍未通过",
-                        review=review,
-                    )
+                    if self._can_accept_warnings(review):
+                        self._accept_warnings(current_stage, review)
+                    else:
+                        self.chapters.append(
+                            {
+                                "id": plan.id,
+                                "title": plan.title,
+                                "score": review.score,
+                                "rounds": rounds,
+                                "chars": len(draft.text),
+                                "status": "needs_user",
+                            }
+                        )
+                        self._needs_user(
+                            stage=current_stage,
+                            message=f"第{index}章在 {self.max_revision_rounds} 轮内仍未通过",
+                            review=review,
+                        )
 
                 self.project.save_chapter(index, plan, draft)
                 updates = draft.meta.get("world_updates") or []
@@ -449,11 +496,14 @@ class WishPipeline:
             final_review = self.supervisor.review_final(self.bible, full_text)
             self._record("final", final_review, 1)
             if final_review.verdict != "pass":
-                self._needs_user(
-                    stage="final_review",
-                    message="终审未通过",
-                    review=final_review,
-                )
+                if self._can_accept_warnings(final_review):
+                    self._accept_warnings("final_review", final_review)
+                else:
+                    self._needs_user(
+                        stage="final_review",
+                        message="终审未通过",
+                        review=final_review,
+                    )
             self.project.update_stage("final_review", "done", message=final_review.summary)
             self._emit("final_review", f"终审通过（{final_review.score}）")
 
@@ -471,6 +521,10 @@ class WishPipeline:
                 quality=quality,
                 status="done",
             )
+        except PipelineCancelled:
+            self.project.update_stage(current_stage, "cancelled", message="用户取消")
+            self.project.set_status("cancelled")
+            raise
         except PipelineError:
             raise
         except Exception as exc:  # noqa: BLE001 - 统一记录失败现场

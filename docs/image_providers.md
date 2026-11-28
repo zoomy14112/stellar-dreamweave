@@ -1,6 +1,6 @@
 # 生图双备案设计：GPT 兼容通道 + 火山方舟 Ark
 
-> 状态：**P3.0 适配层已实现（2026-11-26）**。`ImageRouter`、方舟 Ark adapter、占位 provider 与合同/回退测试已完成；GPT 主用已复测通过。真实方舟生图仍待控制台 **Key 值**（当前填入的值被方舟判为格式错误，详见 §12）。  
+> 状态：**P3.0 适配层已实现（2026-11-26）**。`ImageRouter`、方舟 Ark adapter、占位 provider 与合同/回退测试已完成；GPT 主用已复测通过。方舟 Key 鉴权已通过，但当前账号尚未开通任何 Seedream 图片模型（404 `ModelNotOpen`，详见 §12），因此真实方舟出图仍待控制台开通。  
 > 原则：**现有 GPT 通道原样保留为主用，不因新增方舟预案改动现有行为；方舟作为可切换备用；两者都失败时用占位图兜底。**
 
 ## 1. 目标
@@ -282,7 +282,7 @@ ARK_BACKGROUND=auto
 
 ## 8. 实施顺序
 
-1. **P3.0（已完成，2026-11-26）**：抽出 `ImageRouter`/provider 接口，GPT 适配层保持现有行为；加方舟 adapter 与 Mock 合同测试；全量测试 152 项全绿。
+1. **P3.0（已完成，2026-11-26）**：抽出 `ImageRouter`/provider 接口，GPT 适配层保持现有行为；加方舟 adapter 与 Mock 合同测试；全量测试 181 项全绿。
 2. **P3.1（待有效 Key）**：在 `.env` 填 `ARK_*`，设置 `IMAGE_PROVIDER=ark` 或 `gpt + fallback=ark`；生成背景/立绘各一张，检查透明背景、水印、尺寸。
 3. **P3.2（选择主备）**：根据真实结果决定默认主用；建议至少保持 `IMAGE_FALLBACK_PROVIDER` 指向另一条通道。
 4. **P3.3（兜底）**：开启占位图兜底；VN 构建不因图像失败而中断；质量报告标记缺图。
@@ -304,7 +304,7 @@ ARK_BACKGROUND=auto
 
 ## 10. 待确认与当前结论
 
-1. **方舟 Key 值**：当前 `.env` 里的方舟凭据被方舟返回 401 `AuthenticationError: The API key format is incorrect`；该值很可能是控制台里的 **Key 名称**（默认名 `api-key-YYYYMMDDHHMMSS`），不是 Key 值。需要换成控制台“API Key 管理”里完整复制的 Key 值。
+1. **方舟账号模型开通**：方舟 Key 鉴权已通过（`/api/v3/models` 可列出模型），但 `images/generations` 对 `doubao-seedream-5-5-261028`、`5-0-flash`、`5-0-pro`、`4-0`、`5-0` 均返回 404 `ModelNotOpen`。需要在该账号的方舟控制台“开通管理”里激活至少一个 Seedream 图片模型。
 2. 方舟具体模型：先按 `doubao-seedream-5-5-261028` 配置；若账号未开通，再试 `doubao-seedream-4-0-260415` 或控制台 Endpoint ID。
 3. 区域按 `cn-beijing` 配置；Key 必须属于同一项目空间并开通图片模型。
 4. 默认主用保持 GPT；方舟作为备用。真实方舟出图验证通过后，再决定是否调整默认顺序。
@@ -341,10 +341,10 @@ ARK_BACKGROUND=auto
   - GPT 503 → 方舟 200、方舟 503 → GPT 200、两者失败 → 占位、内容 400 不回退、`policy=none`、占位关闭抛错、router 构建；
   - 通过 `build_image_router` 的真实 HTTP 接线：GPT 404 → 方舟 200、方舟 404 → GPT 200。
 - `tests/unit/test_env.py` 新增 4 项：方舟主用/回退配置、缺 Ark Key 报告、非法枚举拒绝、`policy=none` 时不再要求备用 Key。
-- 全量：`python tests/run_all.py` → **152 项通过，0 失败**。
+- 全量：`python tests/run_all.py` → **181 项通过，0 失败**。
 
 ### 12.3 真实调用
 
 - **GPT 主用复测通过**：`gpt-image-2`，2003.1 KB，60.7 秒；报告 `docs/verification/gpt_image_retest.md`。
-- **方舟真实调用未通过**：401 `AuthenticationError`，消息 `The API key format is incorrect`；报告 `docs/verification/ark_image_probe.md`。客户端已正确发送 `Authorization: Bearer` 与方舟参数，问题在凭证值本身。
-- 因此当前状态是：**GPT 主用可用；方舟备用代码与 Mock 合同已就绪，等待有效 Key 值后做一张 2K 背景 + 一张透明立绘的真实验收。**
+- **方舟鉴权通过、模型未开通**：401 问题已随新 Key 解决；`/api/v3/models` 可访问，但账号 2134976655 对 5 个 Seedream 候选均返回 404 `ModelNotOpen`。报告 `docs/verification/ark_image_probe.md`。客户端发送的 Bearer 与方舟参数正确，当前阻塞在账号侧开通。
+- 因此当前状态是：**GPT 主用可用并完成真实 VN 作画；方舟备用代码与 Mock 合同已就绪，等待账号开通任一图片模型后补做真实出图验收。**

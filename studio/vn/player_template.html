@@ -1,0 +1,715 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__TITLE__ · 星辰织影</title>
+<style>
+  :root {
+    --paper: #f4efe4;
+    --ink: #221f1a;
+    --muted: #7a7063;
+    --accent: #b23a2b;
+    --jade: #3f6b5a;
+    --panel: rgba(20, 17, 13, 0.82);
+    --line: rgba(244, 239, 228, 0.22);
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    background: #12100d;
+    color: var(--paper);
+    font-family: "Noto Serif SC", "Songti SC", "SimSun", serif;
+    overflow: hidden;
+  }
+  button { font: inherit; color: inherit; }
+  #stage {
+    position: relative;
+    width: 100vw;
+    height: 100vh;
+    overflow: hidden;
+    background: radial-gradient(circle at 50% 30%, #2c251d, #12100d 70%);
+  }
+  #bg {
+    position: absolute;
+    inset: -3%;
+    background-size: cover;
+    background-position: center;
+    filter: brightness(0.72) saturate(0.92);
+    transform: scale(1.02);
+    transition: opacity .45s ease, background-image .45s ease, transform 8s ease;
+  }
+  #bg::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(180deg, rgba(10,8,6,.15), rgba(10,8,6,.62));
+  }
+  #sprites {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    gap: 2vw;
+    pointer-events: none;
+  }
+  .sprite {
+    position: absolute;
+    bottom: 0;
+    max-height: 82vh;
+    max-width: 36vw;
+    object-fit: contain;
+    filter: drop-shadow(0 18px 30px rgba(0,0,0,.45));
+    transition: opacity .3s ease, transform .3s ease;
+  }
+  .sprite[data-position="left"] { left: 4vw; }
+  .sprite[data-position="center"] { left: 50%; transform: translateX(-50%); }
+  .sprite[data-position="right"] { right: 4vw; }
+  .sprite.is-dim { filter: brightness(.62) drop-shadow(0 18px 30px rgba(0,0,0,.45)); }
+  #topbar {
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 14px 18px;
+    z-index: 12;
+    background: linear-gradient(180deg, rgba(8,6,4,.6), transparent);
+  }
+  #topbar .title { font-size: 14px; letter-spacing: .12em; color: rgba(244,239,228,.75); }
+  #topbar .tools { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+  .tool {
+    border: 1px solid var(--line);
+    background: rgba(20,17,13,.35);
+    padding: 5px 9px;
+    border-radius: 999px;
+    font-size: 12px;
+    cursor: pointer;
+  }
+  .tool:hover, .tool:focus-visible { background: rgba(244,239,228,.12); outline: none; }
+  .tool.is-on { border-color: var(--accent); color: #ffd9c8; }
+  #dialogue {
+    position: absolute;
+    left: max(18px, 6vw);
+    right: max(18px, 6vw);
+    bottom: 4.5vh;
+    z-index: 10;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 18px 22px 22px;
+    min-height: 132px;
+    box-shadow: 0 24px 90px rgba(0,0,0,.45);
+    backdrop-filter: blur(10px);
+  }
+  #speaker {
+    display: inline-block;
+    margin-bottom: 8px;
+    font-size: 15px;
+    letter-spacing: .12em;
+    color: #e8c08a;
+    border-bottom: 1px solid rgba(232,192,138,.35);
+    padding-bottom: 3px;
+  }
+  #line {
+    font-size: clamp(17px, 2vw, 23px);
+    line-height: 1.85;
+    min-height: 3.7em;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  #line.is-narration { color: #e9e2d4; font-style: italic; }
+  #hint {
+    position: absolute;
+    right: 18px;
+    bottom: 8px;
+    font-size: 11px;
+    color: rgba(244,239,228,.46);
+    letter-spacing: .08em;
+  }
+  #choices {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    z-index: 20;
+    width: min(560px, calc(100vw - 32px));
+    display: none;
+    flex-direction: column;
+    gap: 10px;
+  }
+  #choices.is-visible { display: flex; }
+  .choice {
+    width: 100%;
+    padding: 13px 16px;
+    border: 1px solid rgba(244,239,228,.35);
+    border-radius: 10px;
+    background: rgba(20,17,13,.84);
+    text-align: left;
+    cursor: pointer;
+    font-size: 15px;
+    line-height: 1.5;
+  }
+  .choice:hover, .choice:focus-visible { border-color: var(--accent); background: rgba(60,28,22,.9); outline: none; }
+  #title-screen {
+    position: absolute;
+    inset: 0;
+    z-index: 40;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 18px;
+    text-align: center;
+    padding: 24px;
+    background: radial-gradient(circle at 50% 35%, rgba(58,42,32,.95), rgba(12,10,8,.98) 70%);
+  }
+  #title-screen h1 { font-size: clamp(32px, 6vw, 64px); margin: 0; letter-spacing: .1em; font-weight: 600; }
+  #title-screen .sub { color: rgba(244,239,228,.62); letter-spacing: .16em; font-size: 13px; }
+  #title-screen .start {
+    margin-top: 10px;
+    padding: 12px 30px;
+    border: 1px solid rgba(232,192,138,.6);
+    background: rgba(178,58,43,.28);
+    border-radius: 999px;
+    cursor: pointer;
+    letter-spacing: .18em;
+  }
+  #title-screen .start:hover { background: rgba(178,58,43,.55); }
+  #title-screen .small { color: rgba(244,239,228,.4); font-size: 12px; max-width: 520px; line-height: 1.7; }
+  #backlog, #saves {
+    position: absolute;
+    inset: 0;
+    z-index: 30;
+    background: rgba(10,8,6,.92);
+    padding: 28px;
+    overflow: auto;
+    display: none;
+  }
+  #backlog.is-visible, #saves.is-visible { display: block; }
+  #backlog h2, #saves h2 { margin: 0 0 16px; font-size: 20px; letter-spacing: .1em; }
+  #backlog ol { margin: 0; padding-left: 1.4em; line-height: 1.9; }
+  #backlog li { margin-bottom: 10px; color: rgba(244,239,228,.86); }
+  #backlog .who { color: #e8c08a; margin-right: 8px; }
+  .save-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
+  .save-card {
+    border: 1px solid rgba(244,239,228,.22);
+    background: rgba(244,239,228,.04);
+    border-radius: 10px;
+    padding: 14px;
+    text-align: left;
+    cursor: pointer;
+    min-height: 110px;
+  }
+  .save-card:hover { border-color: var(--accent); }
+  .save-card b { display: block; margin-bottom: 8px; }
+  .save-card small { color: rgba(244,239,228,.55); line-height: 1.6; }
+  .close { float: right; }
+  #end-screen {
+    position: absolute; inset: 0; z-index: 35; display: none;
+    flex-direction: column; align-items: center; justify-content: center; gap: 16px;
+    background: rgba(10,8,6,.94); text-align: center; padding: 24px;
+  }
+  #end-screen.is-visible { display: flex; }
+  #end-screen h2 { font-size: 32px; margin: 0; letter-spacing: .1em; }
+  #end-screen .actions { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
+  #end-screen button { border: 1px solid var(--line); background: rgba(244,239,228,.06); padding: 9px 16px; border-radius: 999px; cursor: pointer; }
+  #toast {
+    position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%);
+    background: rgba(20,17,13,.92); border: 1px solid var(--line);
+    padding: 8px 14px; border-radius: 999px; font-size: 12px; z-index: 60;
+    opacity: 0; pointer-events: none; transition: opacity .2s;
+  }
+  #toast.is-visible { opacity: 1; }
+  @media (max-width: 640px) {
+    #dialogue { left: 10px; right: 10px; bottom: 10px; padding: 13px 14px 19px; min-height: 120px; }
+    .sprite { max-width: 58vw; max-height: 74vh; }
+    #topbar .tool { padding: 4px 7px; font-size: 11px; }
+    #topbar .title { display: none; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    #bg, .sprite { transition: none; }
+  }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="bg" aria-hidden="true"></div>
+  <div id="sprites" aria-hidden="true"></div>
+
+  <div id="topbar">
+    <span class="title" id="story-title"></span>
+    <div class="tools">
+      <button class="tool" type="button" id="btn-auto" aria-pressed="false">自动</button>
+      <button class="tool" type="button" id="btn-skip">跳过</button>
+      <button class="tool" type="button" id="btn-log">回想</button>
+      <button class="tool" type="button" id="btn-save">存档</button>
+      <button class="tool" type="button" id="btn-load">读档</button>
+      <button class="tool" type="button" id="btn-full">全屏</button>
+    </div>
+  </div>
+
+  <div id="dialogue">
+    <div id="speaker"></div>
+    <div id="line" aria-live="polite"></div>
+    <div id="hint">点击 / 空格 / 回车继续</div>
+  </div>
+
+  <div id="choices" role="group" aria-label="选择"></div>
+
+  <div id="title-screen">
+    <div class="sub">STELLAR DREAMWEAVE</div>
+    <h1 id="title-heading"></h1>
+    <div class="sub" id="title-meta"></div>
+    <button class="start" type="button" id="btn-start">开始阅读</button>
+    <div class="small">本地作品：脚本与引擎已内嵌，图片/音频使用相对路径。无需联网，双击即可游玩。进度保存在本机浏览器。</div>
+  </div>
+
+  <div id="backlog" role="dialog" aria-modal="true" aria-label="回想">
+    <button class="tool close" type="button" id="btn-log-close">关闭</button>
+    <h2>回想</h2>
+    <ol id="backlog-list"></ol>
+  </div>
+
+  <div id="saves" role="dialog" aria-modal="true" aria-label="存档">
+    <button class="tool close" type="button" id="btn-saves-close">关闭</button>
+    <h2 id="saves-title">存档</h2>
+    <div class="save-grid" id="save-grid"></div>
+  </div>
+
+  <div id="end-screen">
+    <div class="sub">THE END</div>
+    <h2>故事读完了</h2>
+    <div class="actions">
+      <button type="button" id="btn-restart">重新开始</button>
+      <button type="button" id="btn-end-backlog">回想</button>
+    </div>
+  </div>
+</div>
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script>
+window.__STORY__ = __STORY_JSON__;
+</script>
+<script>
+(function () {
+  "use strict";
+
+  var story = window.__STORY__ || {};
+  var scenes = Array.isArray(story.scenes) ? story.scenes : [];
+  var characters = story.characters || {};
+  var state = { scene: 0, step: 0, sprites: {}, typing: false, auto: false, skip: false, started: false };
+  var typeTimer = null;
+  var autoTimer = null;
+  var fullText = "";
+  var backlog = [];
+  var saveMode = "save";
+  var SAVE_PREFIX = "stellar_vn_save_v1:";
+
+  var $ = function (id) { return document.getElementById(id); };
+
+  function toast(message) {
+    var node = $("toast");
+    node.textContent = message;
+    node.classList.add("is-visible");
+    window.setTimeout(function () { node.classList.remove("is-visible"); }, 2200);
+  }
+
+  function assetUrl(path) {
+    if (!path) return "";
+    var value = String(path);
+    if (/^(data:|https?:|assets\/)/i.test(value)) return value;
+    return "assets/" + value.replace(/^\/+/, "");
+  }
+
+  function setBackground(path) {
+    var bg = $("bg");
+    if (path) {
+      bg.style.backgroundImage = 'url("' + assetUrl(path).replace(/"/g, "%22") + '")';
+    } else {
+      bg.style.backgroundImage = "none";
+    }
+  }
+
+  function spriteElement(character, position) {
+    var key = String(character);
+    var existing = document.querySelector('.sprite[data-character="' + cssEscape(key) + '"]');
+    if (existing) return existing;
+    var img = document.createElement("img");
+    img.className = "sprite";
+    img.alt = "";
+    img.dataset.character = key;
+    img.dataset.position = position || "center";
+    img.addEventListener("error", function () {
+      img.style.display = "none";
+    });
+    $("sprites").appendChild(img);
+    return img;
+  }
+
+  function cssEscape(value) {
+    return String(value).replace(/["\\]/g, "\\$&");
+  }
+
+  function showCharacter(character, position, sprite) {
+    var info = characters[character] || {};
+    var img = spriteElement(character, position);
+    img.dataset.position = position || "center";
+    img.style.display = "";
+    img.src = assetUrl(sprite || info.sprite || "");
+    state.sprites[character] = { position: position || "center", sprite: sprite || info.sprite || "" };
+    updateDim();
+  }
+
+  function hideCharacter(character) {
+    if (character) {
+      var img = document.querySelector('.sprite[data-character="' + cssEscape(character) + '"]');
+      if (img) img.style.display = "none";
+      delete state.sprites[character];
+    } else {
+      $("sprites").replaceChildren();
+      state.sprites = {};
+    }
+    updateDim();
+  }
+
+  function updateDim() {
+    var speaking = state.speaking || "";
+    document.querySelectorAll(".sprite").forEach(function (img) {
+      img.classList.toggle("is-dim", Boolean(speaking) && img.dataset.character !== speaking);
+    });
+  }
+
+  function setText(speaker, text, narration) {
+    $("speaker").textContent = speaker || "";
+    $("speaker").style.display = speaker ? "inline-block" : "none";
+    var line = $("line");
+    line.classList.toggle("is-narration", Boolean(narration));
+    fullText = String(text || "");
+    line.textContent = "";
+    state.typing = true;
+    var index = 0;
+    window.clearInterval(typeTimer);
+    typeTimer = window.setInterval(function () {
+      index += 1;
+      line.textContent = fullText.slice(0, index);
+      if (index >= fullText.length) {
+        window.clearInterval(typeTimer);
+        state.typing = false;
+        if (state.auto) scheduleAuto();
+      }
+    }, state.skip ? 1 : 22);
+  }
+
+  function finishTyping() {
+    if (!state.typing) return false;
+    window.clearInterval(typeTimer);
+    $("line").textContent = fullText;
+    state.typing = false;
+    return true;
+  }
+
+  function clearAuto() {
+    window.clearTimeout(autoTimer);
+    autoTimer = null;
+  }
+
+  function scheduleAuto() {
+    clearAuto();
+    if (!state.auto) return;
+    autoTimer = window.setTimeout(function () { advance(); }, 1250);
+  }
+
+  function pushBacklog(speaker, text) {
+    backlog.push({ speaker: speaker || "", text: String(text || "") });
+    if (backlog.length > 300) backlog.shift();
+  }
+
+  function currentScene() { return scenes[state.scene] || null; }
+
+  function currentStep() {
+    var scene = currentScene();
+    return scene && Array.isArray(scene.steps) ? scene.steps[state.step] : null;
+  }
+
+  function playAudio(path) {
+    if (!path) return;
+    var audio = $("voice-audio");
+    if (!audio) return;
+    audio.pause();
+    audio.src = assetUrl(path);
+    audio.play().catch(function () {});
+  }
+
+  function applyStep(step) {
+    if (!step || typeof step !== "object") return false;
+    var type = step.type;
+    if (type === "background") { setBackground(step.asset); return false; }
+    if (type === "show") { showCharacter(step.character, step.position, step.sprite); return false; }
+    if (type === "hide") { hideCharacter(step.character); return false; }
+    if (type === "wait") {
+      window.setTimeout(function () { advance(); }, Math.max(0, Math.min(10000, Number(step.ms) || 500)));
+      return true;
+    }
+    if (type === "bgm" || type === "sfx") return false;
+    if (type === "jump") { gotoScene(step.target); return true; }
+    if (type === "choice") { renderChoices(step); return true; }
+    if (type === "end") { showEnd(); return true; }
+    if (type === "narration") {
+      state.speaking = "";
+      updateDim();
+      pushBacklog("", step.text);
+      setText("", step.text, true);
+      playAudio(step.audio);
+      return false;
+    }
+    if (type === "dialogue") {
+      var info = characters[step.speaker] || {};
+      state.speaking = step.speaker;
+      updateDim();
+      pushBacklog(info.name || step.speaker, step.text);
+      setText(info.name || step.speaker, step.text, false);
+      playAudio(step.audio);
+      return false;
+    }
+    return false;
+  }
+
+  function runNext() {
+    var scene = currentScene();
+    if (!scene) { showEnd(); return; }
+    var steps = scene.steps || [];
+    if (state.step >= steps.length) {
+      var next = scene.next;
+      if (next) { gotoScene(next); return; }
+      var nextIndex = state.scene + 1;
+      if (nextIndex < scenes.length) { gotoScene(scenes[nextIndex].id); return; }
+      showEnd(); return;
+    }
+    var step = steps[state.step];
+    state.step += 1;
+    var blocking = applyStep(step);
+    if (!blocking) {
+      // 非阻塞步骤继续执行；文本类步骤会等待用户点击。
+      if (step.type !== "narration" && step.type !== "dialogue") {
+        window.setTimeout(runNext, 0);
+      }
+    }
+  }
+
+  function advance() {
+    if (!state.started) return;
+    if ($("choices").classList.contains("is-visible")) return;
+    if (finishTyping()) return;
+    if (state.auto) clearAuto();
+    runNext();
+  }
+
+  function gotoScene(id) {
+    var index = scenes.findIndex(function (scene) { return scene.id === id; });
+    if (index < 0) { toast("场景不存在：" + id); showEnd(); return; }
+    state.scene = index;
+    state.step = 0;
+    state.sprites = {};
+    $("sprites").replaceChildren();
+    var scene = scenes[index];
+    if (scene.background) setBackground(scene.background);
+    runNext();
+  }
+
+  function renderChoices(step) {
+    var box = $("choices");
+    box.replaceChildren();
+    (step.options || []).forEach(function (option) {
+      var button = document.createElement("button");
+      button.type = "button";
+      button.className = "choice";
+      button.textContent = option.text;
+      button.addEventListener("click", function () {
+        box.classList.remove("is-visible");
+        if (option.goto) gotoScene(option.goto);
+        else runNext();
+      });
+      box.appendChild(button);
+    });
+    box.classList.add("is-visible");
+    box.querySelector("button").focus();
+  }
+
+  function showEnd() {
+    $("end-screen").classList.add("is-visible");
+    clearAuto();
+  }
+
+  function openBacklog() {
+    var list = $("backlog-list");
+    list.replaceChildren();
+    backlog.forEach(function (item) {
+      var li = document.createElement("li");
+      if (item.speaker) {
+        var who = document.createElement("span");
+        who.className = "who";
+        who.textContent = item.speaker + "：";
+        li.appendChild(who);
+      }
+      li.appendChild(document.createTextNode(item.text));
+      list.appendChild(li);
+    });
+    $("backlog").classList.add("is-visible");
+  }
+
+  function closePanels() {
+    $("backlog").classList.remove("is-visible");
+    $("saves").classList.remove("is-visible");
+  }
+
+  function saveKey(slot) { return SAVE_PREFIX + slot; }
+
+  function snapshot() {
+    return {
+      version: 1,
+      time: new Date().toISOString(),
+      scene: state.scene,
+      step: state.step,
+      sprites: state.sprites,
+      backlog: backlog.slice(-60)
+    };
+  }
+
+  function restore(snapshotValue) {
+    try {
+      state.scene = Math.max(0, Math.min(scenes.length - 1, Number(snapshotValue.scene) || 0));
+      state.step = Math.max(0, Number(snapshotValue.step) || 0);
+      state.sprites = snapshotValue.sprites || {};
+      backlog = Array.isArray(snapshotValue.backlog) ? snapshotValue.backlog.slice(-300) : [];
+      state.started = true;
+      $("title-screen").style.display = "none";
+      $("end-screen").classList.remove("is-visible");
+      $("sprites").replaceChildren();
+      Object.keys(state.sprites).forEach(function (cid) {
+        var item = state.sprites[cid] || {};
+        showCharacter(cid, item.position, item.sprite);
+      });
+      var scene = currentScene();
+      if (scene && scene.background) setBackground(scene.background);
+      runNext();
+      return true;
+    } catch (error) {
+      return false;
+    }
+  }
+
+  function openSaves(mode) {
+    saveMode = mode;
+    $("saves-title").textContent = mode === "save" ? "存档" : "读档";
+    var grid = $("save-grid");
+    grid.replaceChildren();
+    for (var slot = 1; slot <= 3; slot += 1) {
+      (function (slotNumber) {
+        var button = document.createElement("button");
+        button.type = "button";
+        button.className = "save-card";
+        var title = document.createElement("b");
+        title.textContent = "槽位 " + slotNumber;
+        var detail = document.createElement("small");
+        var raw = null;
+        try { raw = window.localStorage.getItem(saveKey(slotNumber)); } catch (error) { raw = null; }
+        if (raw) {
+          try {
+            var parsed = JSON.parse(raw);
+            detail.textContent = (parsed.time || "已有存档") + " · 点击" + (mode === "save" ? "覆盖" : "读取");
+          } catch (error) { detail.textContent = "存档损坏"; }
+        } else {
+          detail.textContent = "空";
+        }
+        button.appendChild(title);
+        button.appendChild(detail);
+        button.addEventListener("click", function () {
+          if (saveMode === "save") {
+            try {
+              window.localStorage.setItem(saveKey(slotNumber), JSON.stringify(snapshot()));
+              toast("已保存到槽位 " + slotNumber);
+            } catch (error) { toast("浏览器不允许存档"); }
+          } else if (raw) {
+            try {
+              if (restore(JSON.parse(raw))) { closePanels(); toast("已读取槽位 " + slotNumber); }
+              else toast("存档格式不正确");
+            } catch (error) { toast("存档损坏"); }
+          }
+        });
+        grid.appendChild(button);
+      })(slot);
+    }
+    $("saves").classList.add("is-visible");
+  }
+
+  function start() {
+    state.started = true;
+    $("title-screen").style.display = "none";
+    var first = scenes[0];
+    if (!first) { showEnd(); return; }
+    gotoScene(first.id);
+  }
+
+  function boot() {
+    $("story-title").textContent = (story.meta && story.meta.title) || "未命名视觉小说";
+    $("title-heading").textContent = (story.meta && story.meta.title) || "未命名视觉小说";
+    $("title-meta").textContent = [story.meta && story.meta.author, story.meta && story.meta.style].filter(Boolean).join(" · ");
+    var audio = document.createElement("audio");
+    audio.id = "voice-audio";
+    audio.preload = "none";
+    document.body.appendChild(audio);
+
+    $("btn-start").addEventListener("click", start);
+    $("dialogue").addEventListener("click", advance);
+    document.addEventListener("keydown", function (event) {
+      if (event.key === " " || event.key === "Enter") {
+        if (!state.started) { start(); return; }
+        event.preventDefault();
+        advance();
+      } else if (event.key === "Escape") { closePanels(); }
+    });
+    $("btn-auto").addEventListener("click", function () {
+      state.auto = !state.auto;
+      this.classList.toggle("is-on", state.auto);
+      this.setAttribute("aria-pressed", String(state.auto));
+      if (state.auto && !state.typing) scheduleAuto();
+      else clearAuto();
+    });
+    $("btn-skip").addEventListener("click", function () {
+      state.skip = !state.skip;
+      this.classList.toggle("is-on", state.skip);
+      if (state.skip) { finishTyping(); runNext(); }
+    });
+    $("btn-log").addEventListener("click", openBacklog);
+    $("btn-log-close").addEventListener("click", closePanels);
+    $("btn-save").addEventListener("click", function () { openSaves("save"); });
+    $("btn-load").addEventListener("click", function () { openSaves("load"); });
+    $("btn-saves-close").addEventListener("click", closePanels);
+    $("btn-full").addEventListener("click", function () {
+      if (!document.fullscreenElement) {
+        document.documentElement.requestFullscreen().catch(function () { toast("浏览器不支持全屏"); });
+      } else {
+        document.exitFullscreen().catch(function () {});
+      }
+    });
+    $("btn-restart").addEventListener("click", function () {
+      $("end-screen").classList.remove("is-visible");
+      state.scene = 0; state.step = 0; state.sprites = {}; backlog = [];
+      $("sprites").replaceChildren();
+      start();
+    });
+    $("btn-end-backlog").addEventListener("click", openBacklog);
+    // 键盘无障碍：避免点击按钮时触发对话推进
+    document.querySelectorAll("#topbar button, #title-screen button, #choices button, #end-screen button").forEach(function (button) {
+      button.addEventListener("click", function (event) { event.stopPropagation(); });
+    });
+  }
+
+  boot();
+})();
+</script>
+</body>
+</html>

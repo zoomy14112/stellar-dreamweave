@@ -589,10 +589,41 @@ class MockBackend:
         if role == "producer":
             return self._result(
                 "（Mock 制作人）我看到了你的消息。当前项目已有成稿、质量报告、审查记录与上下文清单；"
-                "P2 的对话只做只读问答，修改指令与执行将在 P4 接入。你可以问我：某章为什么被打回、"
+                "P5 的对话仍以只读问答为主，修改指令会记录为决策。你可以问我：某章为什么被打回、"
                 "质量分数怎么来的、下一步建议做什么。",
                 role,
                 task_id,
             )
+
+        if role == "character":
+            cid = task_id.split(":", 1)[1] if ":" in task_id else "character"
+            return self._result(
+                f"（Mock 人物 {cid}）雨声还在窗外，我先听听你要说什么。",
+                role,
+                task_id,
+            )
+
+        if role == "direct":
+            scene_id = task_id.split(":", 1)[1] if ":" in task_id else "S01"
+            return self._result(
+                json.dumps(
+                    {
+                        "scene_id": scene_id,
+                        "beats": ["人物先观察环境，再开口", "对方用一句反话试探"],
+                        "dialogue": [
+                            {"speaker": "CH-001", "line": "谁？", "action": "按剑", "subtext": "他其实站不稳"},
+                            {"speaker": "CH-002", "line": "客官，雨大，先把刀放下。", "action": "擦杯", "subtext": "她知道那把刀是谁的"},
+                        ],
+                        "staging": {"location": "客栈大堂", "time": "三更", "lighting": "油灯"},
+                        "character_memory_updates": [],
+                    },
+                    ensure_ascii=False,
+                ),
+                role,
+                task_id,
+            )
+
+        if role in {"illustrate", "voice"}:
+            return self._result('{"assets": [], "cast": []}', role, task_id)
 
         raise BackendError(f"MockBackend 未实现 role={role!r} task_id={task_id!r}")

@@ -1,0 +1,52 @@
+{
+  "time": "2026-11-26T22:47:20+08:00",
+  "conclusion": "所选探针通过",
+  "results": [
+    {
+      "service": "text",
+      "status": "ok",
+      "latency_ms": 685,
+      "detail": "anthropic · deepseek-flash · 685ms · tokens 21/2",
+      "notes": [
+        "thinking 字段已被端点接受",
+        "响应预览：pong"
+      ],
+      "asset": ""
+    },
+    {
+      "service": "image",
+      "status": "ok",
+      "latency_ms": 41068,
+      "detail": "gpt · gpt-image-2 · 1991.9 KB · 41068ms",
+      "notes": [
+        "provider：gpt",
+        "尝试：gpt: 200 OK",
+        "已保存：data/probe/probe_image_20261126_224718.png"
+      ],
+      "asset": "data/probe/probe_image_20261126_224718.png"
+    },
+    {
+      "service": "voice",
+      "status": "ok",
+      "latency_ms": 1550,
+      "detail": "FunAudioLLM/CosyVoice2-0.5B · FunAudioLLM/CosyVoice2-0.5B:claire · 67.4 KB · 1550ms",
+      "notes": [
+        "已保存：data/probe/probe_voice_20261126_224719.mp3",
+        "trace: ti_fpdif0m82zokvcv1po"
+      ],
+      "asset": "data/probe/probe_voice_20261126_224719.mp3"
+    },
+    {
+      "service": "search",
+      "status": "ok",
+      "latency_ms": 269,
+      "detail": "返回 3 条结果",
+      "notes": [
+        "1. 互动故事:对传统小说的全新阐述_文字",
+        "2. 视频图片小说: 视觉与故事的完美融合-挺固游戏网",
+        "3. 热门视觉小说单机游戏:探索新领域_新浪科技_新浪网"
+      ],
+      "asset": ""
+    }
+  ]
+}

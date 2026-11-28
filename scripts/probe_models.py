@@ -427,6 +427,12 @@ def write_report(
                 "而不是 Key 名称（形如 `api-key-2026...` 的默认名称不是凭证）。"
                 "也请确认 Key 属于 `cn-beijing` 项目空间并已开通对应图片模型。"
             )
+        elif "ModelNotOpen" in joined_image or "has not activated" in joined_image:
+            lines.append(
+                "方舟鉴权已通过，但当前账号尚未开通该图片模型。"
+                "请到方舟控制台的“开通管理”激活 `ARK_MODEL` 对应的 Seedream 模型；"
+                "若账号没有图片额度，继续使用 GPT 主用 + 占位兜底。"
+            )
         elif "No available compatible accounts" in joined_image:
             lines.append(
                 "本次图像探针失败，服务端返回 `No available compatible accounts`。"

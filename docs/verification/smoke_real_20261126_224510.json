@@ -1,0 +1,41 @@
+{
+  "time": "2026-11-26T22:45:10+08:00",
+  "mock": false,
+  "models": {
+    "main": "deepseek-flash",
+    "image": "gpt-image-2",
+    "voice": "FunAudioLLM/CosyVoice2-0.5B"
+  },
+  "records": [
+    {
+      "mode": "continue",
+      "project_id": "20261126_224424_continue_0957",
+      "status": "done",
+      "quality": {
+        "verdict": "pass",
+        "score": 88
+      },
+      "original_chars": 160,
+      "chapters": [
+        {
+          "id": "C01",
+          "title": "三长两短",
+          "score": 88,
+          "rounds": 2,
+          "chars": 1871,
+          "status": "pass"
+        }
+      ],
+      "cost": {
+        "text_calls": 5,
+        "images": 0,
+        "tts_chars": 0,
+        "searches": 0
+      },
+      "seconds": 46.8,
+      "output": "continuation/full.md",
+      "ok": true
+    }
+  ],
+  "ok": true
+}

@@ -5,6 +5,7 @@ P1 只做单进程/单项目；检查点与原子写先落下来，完整恢复�
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import threading
@@ -63,6 +64,7 @@ class Project:
         params: Any,
         title: str | None = None,
         base_root: Path | None = None,
+        original_text: str | None = None,
     ) -> "Project":
         base = Path(base_root) if base_root is not None else PROJECTS_ROOT
         project_id = new_project_id(mode)
@@ -70,7 +72,9 @@ class Project:
         root.mkdir(parents=True, exist_ok=False)
         for child in (
             "input", "bible", "manuscript", "drafts/rejected",
-            "review", "state", "logs", "exports",
+            "review", "state", "logs", "exports", "continuation",
+            "assets/backgrounds", "assets/characters", "assets/cg",
+            "assets/audio", "vn/assets",
         ):
             (root / child).mkdir(parents=True, exist_ok=True)
 
@@ -93,6 +97,15 @@ class Project:
         }
         project = cls(root, data)
         project.write_text("input/brief.md", str(brief or "").strip() + "\n")
+        if original_text is not None:
+            frozen = str(original_text)
+            project.write_text("input/original.txt", frozen)
+            project.write_text("manuscript/original.md", frozen)
+            data["source"] = {
+                "kind": "original",
+                "chars": len(frozen),
+                "sha256": hashlib.sha256(frozen.encode("utf-8")).hexdigest(),
+            }
         project.write_json("input/params.json", params_dict)
         project.write_json(
             "state/story_state.json",
@@ -221,6 +234,17 @@ class Project:
         _write_atomic(path, json.dumps(value, ensure_ascii=False, indent=2) + "\n")
         return path
 
+    def write_bytes(self, relative: str | Path, data: bytes) -> Path:
+        path = self.path(relative)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temp = path.with_name(f".{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+        try:
+            temp.write_bytes(bytes(data))
+            os.replace(temp, path)
+        finally:
+            temp.unlink(missing_ok=True)
+        return path
+
     def read_json(self, relative: str | Path, default: Any = None) -> Any:
         path = self.path(relative)
         if not path.is_file():
@@ -229,6 +253,29 @@ class Project:
             return json.loads(path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
             return default
+
+    def append_event(self, event: dict[str, Any]) -> None:
+        self.append_jsonl("events.jsonl", event)
+
+    def load_events(self, limit: int | None = None) -> list[dict[str, Any]]:
+        path = self.path("events.jsonl")
+        if not path.is_file():
+            return []
+        items: list[dict[str, Any]] = []
+        try:
+            for line in path.read_text(encoding="utf-8").splitlines():
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    value = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if isinstance(value, dict):
+                    items.append(value)
+        except OSError:
+            return []
+        return items[-limit:] if limit else items
 
     def append_jsonl(self, relative: str | Path, event: dict[str, Any]) -> None:
         path = self.path(relative)

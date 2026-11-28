@@ -12,7 +12,7 @@ schema: schema.json
 
 # 配音 Skill
 
-> P1 已文件化，P3 接入视觉小说。
+> 已接入视觉小说：选角、清洗、CosyVoice2、缓存与缺音清单。
 
 ## 定位
 
