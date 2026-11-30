@@ -49,9 +49,19 @@ def format_bible(bible: Bible, *, include_outline: bool = True) -> str:
         speech = character.get("speech")
         personality = personality if isinstance(personality, dict) else {}
         speech = speech if isinstance(speech, dict) else {}
+        appearance = character.get("appearance")
+        appearance = appearance if isinstance(appearance, dict) else {}
+        placeholders = {"原文未描写", "未描写", "未知", "未提及", "无", "不详", "未说明"}
+        appearance_text = "、".join(
+            f"{key}:{value}"
+            for key, value in appearance.items()
+            if str(value).strip() and str(value).strip() not in placeholders
+        )
+        aliases = "、".join(_as_list(character.get("aliases")))
         lines.append(
             f"- {character.get('id', '')} {character.get('name', '')}"
             f"（{character.get('role', '')}，{character.get('age', '')}）："
+            f"别名 {aliases or '无'}；外观 {appearance_text or '未填写'}；"
             f"特质 {'、'.join(_as_list(personality.get('traits')))}；"
             f"缺陷 {personality.get('flaw', '')}；"
             f"说话 {speech.get('rhythm', '')} / {speech.get('vocabulary', '')}；"
@@ -135,25 +145,55 @@ class PreprocessorAgent:
         *,
         mode: str = "wish",
         task_id: str = "preprocess",
+        temperature: float | None = None,
+        prior_clarifications: list[dict[str, Any]] | None = None,
     ) -> Bible:
         blocks = [
             ContextBlock("USER-BRIEF", "brief", brief, priority=0),
             ContextBlock("PROFILE", "profile", profile.summary(), priority=2),
             ContextBlock("PARAMS", "params", _json(params.to_dict()), priority=1),
         ]
+        if prior_clarifications:
+            blocks.append(
+                ContextBlock(
+                    "PRIOR-CLARIFICATIONS",
+                    "clarification",
+                    _json(prior_clarifications),
+                    priority=0,
+                )
+            )
         mode_label = {"wish": "许愿式创作", "continue": "残篇续写", "vn": "视觉小说"}.get(mode, mode)
         task = (
             f"请为「{mode_label}」模式建立创作契约。\n"
             f"用户简报见 USER-BRIEF。目标章数：{params.chapters}；长度：{params.length}；"
             f"内容分级：{params.rating}；POV：{params.pov}；时态：{params.tense}。\n"
-            "输出符合 schema 的圣经 JSON；需要提问时放进 questions，替用户做的决定放进 assumptions。"
+            "输出符合 schema 的圣经 JSON；需要提问时放进 questions，替用户做的决定放进 assumptions。\n"
+        )
+        if prior_clarifications:
+            task += (
+                "PRIOR-CLARIFICATIONS 是用户此前已经回答、接受默认或确认过的事项："
+                "必须作为既定约束沿用，不要重复提问，也不要让新问题覆盖这些决定；"
+                "只有确实尚未解决、且会影响创作的新歧义才放进 questions。\n"
+            )
+        task += (
+            "人物提取硬要求：\n"
+            "- name 必须是原文中真实出现的人名；不得把「他/她/我/你/掌柜/声音/众人」等代词或称谓当人名；\n"
+            "- 同一人物的别名、昵称、称谓合并到 aliases，不要拆成多个角色；id 使用 CH-### 且唯一；\n"
+            "- appearance 必须是具体可见特征（hair/eyes/outfit/build/age 等），不要只写气质；\n"
+            "- 原文没有明确描写时，请给出与时代/身份/气质一致、可跨图复用的具体设计，不要写「原文未描写」「未知」；\n"
+            "- speech 要写句长、用词、语气词、回避方式；关系写到具体对象；\n"
+            "- 视觉小说模式还要列出场景/地点与人物出场关系，供导演分镜。"
         )
         result = self.agent.run(
             task,
             context_blocks=blocks,
             task_id=task_id,
             output_mode="json",
-            temperature=params.temperature("preprocess"),
+            temperature=(
+                float(temperature)
+                if temperature is not None
+                else params.temperature("preprocess")
+            ),
         )
         if not isinstance(result.output, dict):
             raise AgentError("preprocess", "BAD_OUTPUT", "预处理输出不是 JSON 对象")
@@ -258,6 +298,7 @@ class ScreenwriterAgent:
         profile: Profile,
         *,
         index: int,
+        temperature: float | None = None,
     ) -> ChapterDraft:
         task = (
             f"写第 {index} 章《{plan.title}》。\n"
@@ -269,7 +310,11 @@ class ScreenwriterAgent:
             context_blocks=self._blocks(bible, plan, state, previous_tail, profile, params),
             task_id=f"chapter:{plan.id}",
             output_mode="prose_meta",
-            temperature=params.temperature("screenwrite"),
+            temperature=(
+                float(temperature)
+                if temperature is not None
+                else params.temperature("screenwrite")
+            ),
         )
         return self._draft(result)
 
@@ -285,6 +330,7 @@ class ScreenwriterAgent:
         profile: Profile,
         *,
         index: int,
+        temperature: float | None = None,
     ) -> ChapterDraft:
         task = (
             f"第 {index} 章《{plan.title}》被监督打回。只修改 FEEDBACK 标记的段落，"
@@ -298,7 +344,11 @@ class ScreenwriterAgent:
             ),
             task_id=f"chapter:{plan.id}:revise",
             output_mode="prose_meta",
-            temperature=params.temperature("screenwrite"),
+            temperature=(
+                float(temperature)
+                if temperature is not None
+                else params.temperature("screenwrite")
+            ),
         )
         return self._draft(result)
 
@@ -417,4 +467,29 @@ class SupervisorAgent:
             task="终审全文：结构是否完整、人物是否一致、伏笔是否留下、风格是否漂移；给最终裁决。",
             blocks=blocks,
             task_id="final_review",
+        )
+
+    def review_vn_script(
+        self,
+        bible: Bible,
+        script: dict[str, Any],
+        source_text: str = "",
+    ) -> Review:
+        blocks = [
+            ContextBlock("BIBLE", "bible", format_bible(bible, include_outline=True), priority=0),
+            ContextBlock("VN-SCRIPT", "vn_script", _json(script), priority=0),
+        ]
+        if source_text.strip():
+            blocks.append(
+                ContextBlock("SOURCE-NOVEL", "chapter", source_text[:12000], priority=1)
+            )
+        return self._review(
+            artifact_id="vn_script",
+            task=(
+                "审查视觉小说改编脚本：人物名/说话人是否与圣经 ID 对应；关键场景与关键台词是否覆盖；"
+                "是否新增了改变主线的情节；是否有 HTML/外链/资源缺失；台词是否符合人物说话方式。"
+                "每条问题必须引用脚本片段或人物 ID；通过即视为批准改编。"
+            ),
+            blocks=blocks,
+            task_id="vn_script_review",
         )

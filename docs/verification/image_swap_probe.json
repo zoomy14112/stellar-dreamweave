@@ -1,0 +1,18 @@
+{
+  "time": "2026-11-28T10:05:49+08:00",
+  "conclusion": "所选探针通过",
+  "results": [
+    {
+      "service": "image",
+      "status": "ok",
+      "latency_ms": 9698,
+      "detail": "ark · doubao-seedream-5-0-flash-260915 · 3055.2 KB · 9698ms",
+      "notes": [
+        "provider：ark",
+        "尝试：ark: 200 OK",
+        "已保存：data/probe/probe_image_20261128_100549.png"
+      ],
+      "asset": "data/probe/probe_image_20261128_100549.png"
+    }
+  ]
+}

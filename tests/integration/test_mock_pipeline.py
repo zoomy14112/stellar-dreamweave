@@ -5,7 +5,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from studio.llm.backend import MockBackend
+from studio.llm.backend import MOCK_BIBLE, MockBackend
+from studio.memory.clarification import build_submission
 from studio.memory.project import Project
 from studio.params import ProjectParams
 from studio.pipeline.text_mode import PipelineError, WishPipeline
@@ -208,6 +209,178 @@ class MockPipelineTests(unittest.TestCase):
                     for item in decisions["decisions"]
                 )
             )
+
+
+class ScriptedClarificationBackend(MockBackend):
+    """按顺序返回不同的澄清问题，用于验证轮次隔离。"""
+
+    def __init__(self, question_sets: list[list[dict]]) -> None:
+        super().__init__()
+        self.question_sets = [
+            json.loads(json.dumps(items, ensure_ascii=False)) for items in question_sets
+        ]
+        self.preprocess_calls = 0
+        self.preprocess_prompts: list[str] = []
+
+    def complete(self, *, role: str, task_id: str, messages, system, temperature: float, max_tokens: int):
+        if role == "preprocess" and task_id == "preprocess":
+            self.preprocess_prompts.append(json.dumps(messages, ensure_ascii=False))
+            index = min(self.preprocess_calls, len(self.question_sets) - 1)
+            self.preprocess_calls += 1
+            value = json.loads(json.dumps(MOCK_BIBLE, ensure_ascii=False))
+            value["questions"] = self.question_sets[index]
+            return self._result(
+                json.dumps(value, ensure_ascii=False), role, task_id
+            )
+        return super().complete(
+            role=role,
+            task_id=task_id,
+            messages=messages,
+            system=system,
+            temperature=temperature,
+            max_tokens=max_tokens,
+        )
+
+
+class ClarificationRoundTests(unittest.TestCase):
+    def test_new_round_questions_do_not_inherit_answers(self) -> None:
+        first_questions = [
+            {
+                "id": "q1",
+                "question": "主角是否叫沈砚？",
+                "options": ["是", "否"],
+                "default": "",
+                "impact": "姓名",
+            },
+            {
+                "id": "q2",
+                "question": "结局要释然吗？",
+                "options": ["释然", "反转"],
+                "default": "",
+                "impact": "结局",
+            },
+        ]
+        second_questions = [
+            {
+                "id": "q1",
+                "question": "主角是否叫沈砚？",
+                "options": ["是", "否"],
+                "default": "",
+                "impact": "姓名",
+            },
+            {
+                "id": "q2",
+                "question": "是否加入感情线？",
+                "options": ["加入", "不加入"],
+                "default": "",
+                "impact": "感情",
+            },
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Project.create(
+                mode="wish",
+                brief="测试澄清轮次",
+                params=ProjectParams(),
+                base_root=Path(tmp),
+            )
+            backend = ScriptedClarificationBackend([first_questions, second_questions])
+            with self.assertRaises(PipelineError):
+                WishPipeline(project, backend, assume_defaults=False).run()
+            first = project.read_json("state/clarification.json")
+            self.assertEqual(first["round"], 1)
+            submission = build_submission(first, {"q1": "是"})
+            self.assertEqual(submission["answers"], {"q1": "是"})
+
+            with self.assertRaises(PipelineError):
+                WishPipeline(
+                    project,
+                    backend,
+                    assume_defaults=False,
+                    clarification_answers=submission["answers"],
+                    clarification_scope=submission["questions"],
+                ).run()
+
+            second = project.read_json("state/clarification.json")
+            self.assertEqual(second["round"], 2)
+            decisions = {item["question_id"]: item for item in second["decisions"]}
+            self.assertEqual(decisions["q1"]["status"], "pending")
+            self.assertIsNone(decisions["q1"]["answer"])
+            self.assertEqual(decisions["q2"]["status"], "pending")
+            history = project.read_json("state/clarification_history.json")
+            self.assertEqual(history["rounds"][0]["round"], 1)
+            self.assertEqual(
+                [item["question"] for item in history["rounds"][0]["questions"]],
+                ["主角是否叫沈砚？", "结局要释然吗？"],
+            )
+            # 上一轮回答仍作为前置上下文交给预处理，避免用户决定丢失。
+            self.assertTrue(
+                any("主角是否叫沈砚" in prompt for prompt in backend.preprocess_prompts)
+            )
+
+    def test_partial_answers_accumulate_within_same_round(self) -> None:
+        questions = [
+            {
+                "id": "q1",
+                "question": "主角是否叫沈砚？",
+                "options": ["是", "否"],
+                "default": "",
+                "impact": "姓名",
+            },
+            {
+                "id": "q2",
+                "question": "结局要释然吗？",
+                "options": ["释然", "反转"],
+                "default": "",
+                "impact": "结局",
+            },
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Project.create(
+                mode="wish",
+                brief="测试部分回答",
+                params=ProjectParams(),
+                base_root=Path(tmp),
+            )
+            backend = ScriptedClarificationBackend([questions])
+            with self.assertRaises(PipelineError):
+                WishPipeline(project, backend, assume_defaults=False).run()
+
+            first = project.read_json("state/clarification.json")
+            submission = build_submission(first, {"q1": "是"})
+            with self.assertRaises(PipelineError):
+                WishPipeline(
+                    project,
+                    backend,
+                    assume_defaults=False,
+                    clarification_answers=submission["answers"],
+                    clarification_scope=submission["questions"],
+                ).run()
+            second = project.read_json("state/clarification.json")
+            self.assertEqual(second["round"], 1)
+            decisions = {item["question_id"]: item for item in second["decisions"]}
+            self.assertEqual(decisions["q1"]["answer"], "是")
+            self.assertEqual(decisions["q1"]["source"], "user")
+            self.assertEqual(decisions["q2"]["status"], "pending")
+
+            # 只提交第二个问题；同一轮里第一个问题的用户回答必须保留。
+            result = WishPipeline(
+                project,
+                backend,
+                assume_defaults=False,
+                clarification_answers={"q2": "反转"},
+                clarification_scope=second["questions"],
+            ).run()
+            self.assertEqual(result.status, "done")
+            final = project.read_json("state/clarification.json")
+            self.assertEqual(final["round"], 1)
+            final_decisions = {
+                item["question_id"]: item for item in final["decisions"]
+            }
+            self.assertEqual(final_decisions["q1"]["answer"], "是")
+            self.assertEqual(final_decisions["q2"]["answer"], "反转")
+            self.assertEqual(final_decisions["q1"]["source"], "user")
+            self.assertEqual(final_decisions["q2"]["source"], "user")
+            self.assertEqual(final["status"], "resolved")
 
 
 if __name__ == "__main__":

@@ -9,7 +9,7 @@
 ```bash
 # 1. 配置密钥（可跳过，先用 Mock 模式）
 cp .env.example .env
-# 编辑 .env，填入 MAIN_* / IMAGE_* / VOICE_* / SEARCH_*；方舟备用填 ARK_*
+# 编辑 .env，填入 MAIN_* / IMAGE_* / VOICE_* / SEARCH_*；方舟主用填 ARK_*
 chmod 600 .env
 
 # 2. 启动 Web 工坊（默认 http://127.0.0.1:14112）
@@ -46,11 +46,13 @@ python scripts/run_continue.py --original-file draft.md --chapters 1
 python scripts/run_continue.py --live --original-file draft.md --accept-warnings
 ```
 
+低温度下若编剧/监督反复打回：先自动升温重试；仍保留问题时继续合并成稿，质量报告标记 `needs_user`，不再直接中止。需要严格拦截时加 `--strict`。
+
 ### 视觉小说
 
 **输入必须是完整小说全文**（或已完成项目的成稿）；系统不会把一句愿望自动扩写成小说。
 
-用户提供的完整小说 → 导演/人物 subagent 场景改编 → VN 脚本校验 → 作画（GPT 主用 + 方舟备用 + 占位）→ 配音（CosyVoice2，缓存/缺音）→ 构建内嵌播放器 → 资源完整性校验。
+用户提供的完整小说 → 导演/人物 subagent 场景改编 → VN 脚本校验 → 作画（方舟 Ark 主用 + GPT 备用 + 占位）→ 配音（CosyVoice2，缓存/缺音）→ 构建内嵌播放器 → 资源完整性校验。
 
 ```bash
 python scripts/run_vn.py --novel-file novel.md --tier preview --voice key
@@ -116,7 +118,7 @@ data/projects/<id>/vn/
 |---|---|
 | `MAIN_API_URL` / `MAIN_API_KEY` / `MAIN_MODEL` | 主模型 |
 | `MAIN_PROTOCOL` / `MAIN_THINKING` / `MAIN_TIMEOUT` | 协议、thinking、超时 |
-| `IMAGE_PROVIDER` / `IMAGE_FALLBACK_PROVIDER` | 生图主用 / 备用（`gpt` / `ark` / `none`） |
+| `IMAGE_PROVIDER` / `IMAGE_FALLBACK_PROVIDER` | 生图主用 / 备用（当前 `.env`：`ark` / `gpt`） |
 | `IMAGE_*` | GPT 兼容通道（默认 `gpt-image-2`） |
 | `ARK_*` | 方舟 Seedream 备用通道 |
 | `VOICE_*` | CosyVoice2 / MOSS |
@@ -128,7 +130,7 @@ data/projects/<id>/vn/
 ## 测试与验收
 
 ```bash
-python tests/run_all.py                 # 181 项单元/集成测试
+python tests/run_all.py                 # 197 项单元/集成测试
 python tests/scenarios/run.py --mock    # 19 个场景，生成 docs/scenario_test_report.md
 python scripts/probe_models.py --all --yes
 python scripts/smoke_real.py --mode all
@@ -138,9 +140,9 @@ python scripts/smoke_real.py --mode all
 
 - `docs/verification/p5_probe.md`：四类服务真实探针通过；
 - `docs/scenario_test_report.md`：19/19 场景通过；
-- `docs/verification/p5_real_smoke.md`：三模式真实冒烟（许愿 104.1s / 残篇 46.8s / VN 3 图 + 1 音频，verify ok）；
+- `docs/verification/p5_real_smoke.md`：三模式真实冒烟（许愿 104.1s / 残篇 46.8s / VN 多图 + 1 音频，verify ok）；
 - `docs/verification/p1_mock.md`、`p2_memory.md`：P1/P2 验收；
-- `docs/verification/ark_image_probe.md`：方舟 Key 鉴权通过，但账号未开通 Seedream 模型（404 `ModelNotOpen`）。
+- `docs/verification/ark_flash_probe.md`：方舟 `doubao-seedream-5-0-flash-260915` 真实出图成功（Ark 主用，无回退）；`ark_image_probe.md` 保留 5.5 未开通的历史记录。
 
 ## 目录
 
@@ -172,8 +174,9 @@ docs/                   设计、验收与测试证据
 
 ## 当前边界
 
-- 方舟 Ark 的 Key 鉴权已通过，但账号 2134976655 尚未开通任何 Seedream 图片模型；当前真实作画使用 GPT `gpt-image-2`，方舟作为合同测试完成的备用通道。
+- 方舟 Ark 的 Key 鉴权已通过；账号已开通 `doubao-seedream-5-0-flash-260915` 并真实出图；当前 `.env` 主用 Ark、备用 GPT，5.5 等未开通模型会自动回退 GPT。
 - 预览档 VN 会按档位限制背景/立绘数量，未生成项用占位图并在 `assets.json.missing` 标记。
+- 方舟 flash 的透明背景需要恰好 1 张参考图；没有参考图时角色立绘使用纯色浅灰底，并在资产清单标记 `transparent_background`。
 - 制作人对话目前以只读问答为主；修改指令会记录为决策，不自动改写正文。
 - 恢复任务采用“重新启动流水线”的保守策略，未做逐阶段断点续跑；已有产物与决策会保留。
 - 用户测试与课程报告（P6/P7）不在本次范围内。

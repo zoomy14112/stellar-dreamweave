@@ -47,6 +47,26 @@ class ProjectTests(unittest.TestCase):
         self.assertTrue((self.project.root / "outline.json").is_file())
         self.assertEqual(self.project.data["title"], "雨夜客栈")
 
+    def test_user_title_wins_over_generated_bible_title(self) -> None:
+        project = Project.create(
+            mode="wish",
+            brief="一句愿望",
+            params=ProjectParams(),
+            title="用户命名的项目",
+            base_root=self.base,
+        )
+        project.save_bible(self.bible)
+        self.assertEqual(project.data["title"], "用户命名的项目")
+        self.assertEqual(project.data["title_source"], "user")
+        auto = Project.create(
+            mode="wish",
+            brief="一句愿望",
+            params=ProjectParams(),
+            base_root=self.base,
+        )
+        auto.save_bible(self.bible)
+        self.assertEqual(auto.data["title"], "雨夜客栈")
+
     def test_chapters_and_manuscript(self) -> None:
         plan = self.bible.chapter_plans()[0]
         draft = ChapterDraft(text="正文" * 100, meta={"summary": "摘要"})

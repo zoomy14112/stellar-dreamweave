@@ -7,6 +7,7 @@ import re
 from dataclasses import dataclass
 from typing import Any, Callable
 
+from studio.agents.base import AgentError
 from studio.agents.roles import PreprocessorAgent, ScreenwriterAgent, SupervisorAgent, format_issues
 from studio.contracts import Bible, ChapterDraft, ChapterPlan, Issue, Review
 from studio.ids import now_iso
@@ -100,11 +101,11 @@ class ContinuationPipeline:
         profile: Profile | None = None,
         params: ProjectParams | None = None,
         direction: str = "",
-        max_revision_rounds: int = 1,
+        max_revision_rounds: int = 2,
         on_event: Callable[[str, str, dict[str, Any]], None] | None = None,
         secrets: tuple[str, ...] = (),
         cancel_event: Any = None,
-        accept_warnings: bool = False,
+        accept_warnings: bool = True,
     ) -> None:
         self.project = project
         self.backend = backend
@@ -233,6 +234,56 @@ class ContinuationPipeline:
             self._emit(f"continue_{index:02d}", f"续写第 {index} 段完成（Mock）")
         return self._finish()
 
+    @staticmethod
+    def _retry_temperature(base: float, floor: float = 0.55) -> float:
+        return max(float(base), float(floor))
+
+    def _write_draft(self, *, stage: str, index: int, plan: ChapterPlan, state: dict[str, Any], previous_tail: str, minimum: float = 0.55, force_temperature: float | None = None) -> ChapterDraft:
+        base = (
+            float(force_temperature)
+            if force_temperature is not None
+            else self.params.temperature("screenwrite")
+        )
+        try:
+            return self.screenwriter.write(
+                self.bible, plan, state, previous_tail, self.params, self.profile,
+                index=index, temperature=base,
+            )
+        except AgentError as exc:
+            retry = self._retry_temperature(base, minimum)
+            self._emit(stage, f"低温输出格式失败，升温到 {retry} 重试")
+            return self.screenwriter.write(
+                self.bible, plan, state, previous_tail, self.params, self.profile,
+                index=index, temperature=retry,
+            )
+
+    def _revise_draft(self, *, stage: str, index: int, plan: ChapterPlan, draft: ChapterDraft, review: Review, state: dict[str, Any], previous_tail: str) -> ChapterDraft:
+        base = self.params.temperature("screenwrite")
+        retry = self._retry_temperature(base, 0.55)
+        try:
+            return self.screenwriter.revise(
+                self.bible, plan, draft, review, state, previous_tail,
+                self.params, self.profile, index=index, temperature=retry,
+            )
+        except AgentError as exc:
+            self._emit(stage, f"修订输出格式失败，继续升温到 {max(retry, 0.7)} 重试")
+            return self.screenwriter.revise(
+                self.bible, plan, draft, review, state, previous_tail,
+                self.params, self.profile, index=index,
+                temperature=max(retry, 0.7),
+            )
+
+    def _review_chapter(self, *, stage: str, plan: ChapterPlan, draft: ChapterDraft, round_no: int, previous_review: Review | None = None) -> Review:
+        try:
+            return self.supervisor.review_chapter(
+                self.bible, plan, draft, round_no=round_no, previous_review=previous_review
+            )
+        except AgentError:
+            self._emit(stage, "监督输出格式异常，重试一次")
+            return self.supervisor.review_chapter(
+                self.bible, plan, draft, round_no=round_no, previous_review=previous_review
+            )
+
     def _run_live(self) -> ContinuationResult:
         original = self._original()
         brief = (
@@ -242,9 +293,19 @@ class ContinuationPipeline:
             f"目标续写章数：{self.params.chapters}。"
         )
         self.project.update_stage("continue_analyze", "running")
-        self.bible = self.preprocessor.run(
-            brief, self.params, self.profile, mode="continue", task_id="continue:preprocess"
-        )
+        preprocess_temp = self.params.temperature("preprocess")
+        try:
+            self.bible = self.preprocessor.run(
+                brief, self.params, self.profile, mode="continue",
+                task_id="continue:preprocess", temperature=preprocess_temp,
+            )
+        except AgentError:
+            retry_temp = max(preprocess_temp, 0.35)
+            self._emit("continue_analyze", f"低温预处理格式失败，升温到 {retry_temp} 重试")
+            self.bible = self.preprocessor.run(
+                brief, self.params, self.profile, mode="continue",
+                task_id="continue:preprocess:retry", temperature=retry_temp,
+            )
         self.project.save_bible(self.bible)
         self.project.update_stage("continue_analyze", "done", message="续写契约已建立")
         self._emit("continue_analyze", "原文分析完成，续写大纲已建立")
@@ -266,27 +327,51 @@ class ContinuationPipeline:
             stage = f"continue_{index:02d}"
             self.project.update_stage(stage, "running", message=f"续写第 {index} 章")
             self._emit(stage, f"正在续写第 {index} 章《{plan.title}》")
-            draft = self.screenwriter.write(
-                self.bible, plan, state, previous_tail, self.params, self.profile, index=index
+            draft = self._write_draft(
+                stage=stage, index=index, plan=plan, state=state, previous_tail=previous_tail
             )
             rounds = 1
-            review = self.supervisor.review_chapter(self.bible, plan, draft, round_no=1)
+            review = self._review_chapter(stage=stage, plan=plan, draft=draft, round_no=1)
             self.reviews.append({"artifact_id": plan.id, "round": 1, "review": review})
             while review.verdict != "pass" and rounds <= self.max_revision_rounds:
                 self.project.save_rejected(index, plan.id, rounds, draft.text)
-                draft = self.screenwriter.revise(
-                    self.bible, plan, draft, review, state, previous_tail, self.params,
-                    self.profile, index=index,
+                draft = self._revise_draft(
+                    stage=stage, index=index, plan=plan, draft=draft, review=review,
+                    state=state, previous_tail=previous_tail,
                 )
                 rounds += 1
-                review = self.supervisor.review_chapter(
-                    self.bible, plan, draft, round_no=rounds, previous_review=review
+                review = self._review_chapter(
+                    stage=stage, plan=plan, draft=draft, round_no=rounds, previous_review=review
                 )
                 self.reviews.append({"artifact_id": plan.id, "round": rounds, "review": review})
+            # 低温度下如果监督仍有 blocker，做一次高温度整章重写，而不是直接中止。
+            if (
+                review.verdict != "pass"
+                and any(issue.severity == "blocker" for issue in review.issues)
+                and self.accept_warnings
+            ):
+                self.project.save_rejected(index, plan.id, rounds, draft.text)
+                self._emit(stage, "监督仍有阻断问题，升温整章重写")
+                try:
+                    draft = self._write_draft(
+                        stage=stage, index=index, plan=plan, state=state,
+                        previous_tail=previous_tail, force_temperature=0.7,
+                    )
+                    rounds += 1
+                    review = self._review_chapter(
+                        stage=stage, plan=plan, draft=draft, round_no=rounds, previous_review=review
+                    )
+                    self.reviews.append({"artifact_id": plan.id, "round": rounds, "review": review})
+                except AgentError:
+                    pass
+
             if review.verdict != "pass":
-                if self.accept_warnings and not any(
-                    issue.severity == "blocker" for issue in review.issues
-                ):
+                if self.accept_warnings:
+                    # 续写优先交付完整成稿：低温度下监督可能持续给出 blocker，
+                    # 这里保留全部问题并把项目标记为 needs_user，而不是让任务失败。
+                    blockers = [
+                        issue.id for issue in review.issues if issue.severity == "blocker"
+                    ]
                     self.project.record_decision(
                         "accept_warnings",
                         {
@@ -294,9 +379,14 @@ class ContinuationPipeline:
                             "artifact_id": plan.id,
                             "score": review.score,
                             "issues": [issue.id for issue in review.issues],
+                            "blockers": blockers,
+                            "strict": False,
                         },
                     )
-                    self._emit(stage, f"接受 {len(review.issues)} 条非阻断警告，继续")
+                    self._emit(
+                        stage,
+                        f"接受 {len(review.issues)} 条审查问题（含 {len(blockers)} 条阻断）继续；质量标记 needs_user",
+                    )
                 else:
                     raise ContinuationError(
                         "REVISION_FAILED",

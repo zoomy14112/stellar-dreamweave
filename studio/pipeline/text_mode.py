@@ -14,7 +14,11 @@ from studio.contracts import Bible, ChapterDraft, ChapterPlan, Issue, Review
 from studio.logging import AgentLogger
 from studio.memory.canon import apply_updates
 from studio.memory.clarification import (
+    archive_clarification,
+    load_clarification,
     normalize_questions,
+    prior_clarifications,
+    questions_fingerprint,
     record_decisions,
     resolve_questions,
     write_clarification,
@@ -77,6 +81,7 @@ class WishPipeline:
         on_event: Callable[[str, str, dict[str, Any]], None] | None = None,
         secrets: tuple[str, ...] = (),
         clarification_answers: dict[str, str] | None = None,
+        clarification_scope: list[dict[str, Any]] | None = None,
         assume_defaults: bool = True,
         on_clarify: Callable[[list[dict[str, Any]]], dict[str, str]] | None = None,
         cancel_event: Any = None,
@@ -91,6 +96,7 @@ class WishPipeline:
         self.on_event = on_event
         self.logger = logger or AgentLogger(project.log_path(), secrets=secrets)
         self.clarification_answers = dict(clarification_answers or {})
+        self.clarification_scope = list(clarification_scope or []) or None
         self.assume_defaults = bool(assume_defaults)
         self.on_clarify = on_clarify
         self.cancel_event = cancel_event
@@ -214,25 +220,97 @@ class WishPipeline:
             current_stage = "preprocess"
             self.project.update_stage("preprocess", "running")
             self._emit("preprocess", "正在整理世界观、人物与风格")
+            prior_context = prior_clarifications(
+                self.project,
+                {
+                    "round": 0,
+                    "questions": self.clarification_scope or [],
+                    "answers": self.clarification_answers,
+                }
+                if self.clarification_scope
+                else None,
+            )
             self.bible = self.preprocessor.run(
-                brief, params, self.profile, mode=str(self.project.data.get("mode", "wish"))
+                brief,
+                params,
+                self.profile,
+                mode=str(self.project.data.get("mode", "wish")),
+                prior_clarifications=prior_context,
             )
 
             # 1.1 主动澄清：问题 → 用户回答/默认 → 决策留痕
+            prior_state = load_clarification(self.project)
+            prior_questions = normalize_questions(prior_state.get("questions") or [])
+            prior_fingerprint = str(prior_state.get("fingerprint") or "").strip()
+            if not prior_fingerprint and prior_questions:
+                prior_fingerprint = questions_fingerprint(prior_questions)
             questions = normalize_questions(self.bible.questions)
             if questions:
+                fingerprint = questions_fingerprint(questions)
+                same_round = bool(prior_questions) and prior_fingerprint == fingerprint
                 answers = dict(self.clarification_answers)
+                direct_answers: dict[str, str] = {}
                 if self.on_clarify is not None:
-                    answers.update(self.on_clarify([question.to_dict() for question in questions]) or {})
+                    direct_answers = dict(
+                        self.on_clarify([question.to_dict() for question in questions]) or {}
+                    )
+                    answers.update(direct_answers)
+                if same_round:
+                    # 同一轮只合并此前用户明确回答过的答案；默认答案不固化。
+                    for decision in prior_state.get("decisions") or []:
+                        if not isinstance(decision, dict):
+                            continue
+                        if decision.get("status") != "resolved":
+                            continue
+                        if decision.get("source") != "user":
+                            continue
+                        question_id = str(decision.get("question_id") or "")
+                        answer = str(decision.get("answer") or "").strip()
+                        if question_id and answer:
+                            answers.setdefault(question_id, answer)
+                round_answers = dict(answers)
+                scope = self.clarification_scope
+                if direct_answers:
+                    # 交互式提问看到的就是当前问题，直接按当前 ID 绑定。
+                    scope = None
+                elif scope is not None:
+                    scoped_questions = normalize_questions(scope)
+                    if (
+                        scoped_questions
+                        and questions_fingerprint(scoped_questions) != fingerprint
+                    ):
+                        # 提交快照属于另一轮：旧回答只留在上下文里，不能
+                        # 自动成为本轮问题的答案，即使问题 ID 仍叫 q1。
+                        if same_round:
+                            answers = round_answers
+                            scope = prior_questions
+                        else:
+                            answers = {}
+                            scope = None
+                elif same_round:
+                    scope = prior_questions
                 decisions, pending = resolve_questions(
-                    questions, answers, assume_defaults=self.assume_defaults
+                    questions, answers, assume_defaults=self.assume_defaults, answer_scope=scope
                 )
                 self.clarification_decisions.extend(decisions)
+                if prior_questions and not same_round:
+                    archive_clarification(self.project, prior_state)
+                try:
+                    prior_round = max(1, int(prior_state.get("round") or 1))
+                except (TypeError, ValueError):
+                    prior_round = 1
+                round_no = (
+                    prior_round + (0 if same_round else 1)
+                    if prior_questions
+                    else 1
+                )
                 write_clarification(
                     self.project,
                     questions,
                     decisions,
                     status="pending" if pending else "resolved",
+                    round_no=round_no,
+                    fingerprint=fingerprint,
                 )
                 record_decisions(self.project, decisions)
                 if pending:
@@ -244,6 +322,7 @@ class WishPipeline:
                         "needs_clarification",
                         {
                             "stage": "clarify",
+                            "round": round_no,
                             "questions": [question.to_dict() for question in pending],
                         },
                     )
@@ -258,6 +337,19 @@ class WishPipeline:
                         self.bible, decisions, params, self.profile
                     )
                     self.project.save_bible(self.bible)
+                current_questions = {
+                    str(decision.get("question") or "") for decision in decisions
+                }
+                for item in prior_context:
+                    question = str(item.get("question") or "")
+                    if not question or question in current_questions:
+                        continue
+                    note = (
+                        f"{question} → {item.get('answer')}"
+                        f"（此前{'用户回答' if item.get('source') == 'user' else '默认'}）"
+                    )
+                    if note not in self.bible.assumptions:
+                        self.bible.assumptions.append(note)
                 for decision in decisions:
                     note = (
                         f"{decision.get('question')} → {decision.get('answer')}"
@@ -271,6 +363,8 @@ class WishPipeline:
                 )
                 self._emit("clarify", f"澄清完成：{len(decisions)} 项")
             else:
+                if prior_state:
+                    archive_clarification(self.project, prior_state)
                 self.project.update_stage("clarify", "done", message="无需澄清")
 
             local_issues = validate_bible(self.bible)

@@ -9,6 +9,12 @@ from studio.contracts import Bible, Issue, Review
 MIN_CHAPTER_CHARS = 150
 MAX_CHAPTER_CHARS = 30000
 _META_PHRASES = ("作为AI", "作为 AI", "以下是", "希望你喜欢", "字数：", "本章完")
+_INVALID_NAMES = {
+    "他", "她", "它", "我", "你", "他们", "她们", "我们", "你们", "有人", "众人",
+    "声音", "门外", "掌柜", "男人", "女人", "少年", "少女", "老人", "对方",
+}
+_NAME_VERB_SUFFIXES = ("说道", "问道", "答道", "低声", "轻声", "笑道", "说", "道", "问", "答", "喊", "叫", "笑", "叹")
+_APPEARANCE_PLACEHOLDERS = {"原文未描写", "未描写", "未知", "未提及", "无", "不详", "未说明"}
 
 
 def _issue(index: int, category: str, evidence: str, fix: str, *, severity: str = "major") -> Issue:
@@ -50,6 +56,7 @@ def validate_bible(bible: Bible) -> list[Issue]:
     if len(bible.characters) < 2:
         add("character", "关键人物少于 2 个", "至少补一个对手或关系人")
     character_ids: set[str] = set()
+    character_names: set[str] = set()
     for character in bible.characters:
         character_id = str(character.get("id") or "")
         if not character_id:
@@ -57,8 +64,38 @@ def validate_bible(bible: Bible) -> list[Issue]:
         elif character_id in character_ids:
             add("character", f"人物 ID 重复：{character_id}", "保证人物 ID 唯一")
         character_ids.add(character_id)
-        if not str(character.get("name") or "").strip():
+        name = str(character.get("name") or "").strip()
+        if not name:
             add("character", f"人物 {character_id or '?'} 没有名字", "补人物名")
+        elif name in _INVALID_NAMES or name.endswith(_NAME_VERB_SUFFIXES) or len(name) < 2:
+            add(
+                "character",
+                f"人物名不像真实人名：{name!r}",
+                "把代词/称谓/动作词从 name 移除；同一人物的别名合并到 aliases",
+            )
+        elif name in character_names:
+            add(
+                "character",
+                f"人物名重复：{name}",
+                "同一人物保留一个 ID，把其他称呼放进 aliases",
+            )
+        character_names.add(name)
+        appearance = character.get("appearance")
+        visible = (
+            [
+                str(value).strip()
+                for value in appearance.values()
+                if str(value).strip() and str(value).strip() not in _APPEARANCE_PLACEHOLDERS
+            ]
+            if isinstance(appearance, dict)
+            else []
+        )
+        if not visible:
+            add(
+                "character",
+                f"人物 {name or character_id or '?'} 缺少可见外观特征或仍是占位描述",
+                "补 appearance.hair / eyes / outfit / build 等具体特征；原文未写时给出可复用的具体设计",
+            )
         if not isinstance(character.get("personality"), dict):
             add("character", f"人物 {character_id or '?'} 缺少人格卡", "补 personality 对象")
         if not isinstance(character.get("speech"), dict):

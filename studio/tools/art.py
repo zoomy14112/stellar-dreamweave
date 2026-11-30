@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from studio.pipeline.cancel import PipelineCancelled
+from studio.tools.background import has_transparency, remove_background_png
 from studio.tools.image import ImageError
 from studio.tools.image_router import build_image_router
 from studio.vn.script import VNError
@@ -19,6 +20,7 @@ from studio.vn.script import VNError
 PLACEHOLDER_PNG = __import__("base64").b64decode(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl2n0kAAAAASUVORK5CYII="
 )
+BACKGROUND_REMOVAL_VERSION = "floodfill-v1"
 
 
 def _clean(value: Any, limit: int = 1600) -> str:
@@ -36,17 +38,26 @@ def _style_suffix(bible: Any) -> str:
     return "；".join(bit for bit in bits if bit)
 
 
+_APPEARANCE_PLACEHOLDERS = {"原文未描写", "未描写", "未知", "未提及", "无", "不详", "未说明"}
+
+
 def _appearance(card: Mapping[str, Any]) -> str:
     appearance = card.get("appearance") or {}
     if isinstance(appearance, Mapping):
-        bits = [f"{key}: {value}" for key, value in appearance.items() if value]
+        bits = [
+            f"{key}: {value}"
+            for key, value in appearance.items()
+            if value and str(value).strip() not in _APPEARANCE_PLACEHOLDERS
+        ]
         if bits:
             return "；".join(str(bit) for bit in bits)
+    for key in ("summary", "description", "look"):
+        text = str(card.get(key) or "").strip()
+        if text:
+            return text
     return "外观以人物卡为准"
 
 
-def _tier_limits(tier: str) -> tuple[int, int]:
-    return {"preview": (2, 2), "standard": (8, 8), "full": (40, 40)}.get(str(tier), (8, 8))
 
 
 def collect_assets(script: Mapping[str, Any], bible: Any, *, tier: str = "standard") -> list[dict[str, Any]]:
@@ -57,17 +68,19 @@ def collect_assets(script: Mapping[str, Any], bible: Any, *, tier: str = "standa
     for scene in script.get("scenes") or []:
         background = str(scene.get("background") or "")
         if background and background not in backgrounds:
-            context = " ".join(
-                str(step.get("text") or "")
-                for step in scene.get("steps") or []
-                if step.get("type") == "narration"
-            )[:800]
+            staging = scene.get("staging") if isinstance(scene.get("staging"), dict) else {}
+            location = str(staging.get("location") or staging.get("place") or "")
+            location_text = f"，{location}" if location else ""
             backgrounds[background] = {
                 "id": background,
                 "kind": "background",
                 "scene_id": scene.get("id"),
+                # 背景只生成空镜，人物由立绘单独生成，绝不把角色画进背景。
                 "prompt": _clean(
-                    f"视觉小说场景背景，{scene.get('title') or ''}。{context}。{suffix}"
+                    f"视觉小说空场景背景，{scene.get('title') or ''}{location_text}。"
+                    "空镜，画面中不要出现任何人物、角色、人形剪影、人群、手或脸；"
+                    "只保留环境、建筑、家具与光影。"
+                    f"{suffix}"
                 ),
                 "size": "1536x1024",
                 "background": "opaque",
@@ -83,14 +96,33 @@ def collect_assets(script: Mapping[str, Any], bible: Any, *, tier: str = "standa
                     "kind": "character",
                     "character_id": cid,
                     "prompt": _clean(
-                        f"视觉小说角色立绘，{card.get('name') or cid}，{_appearance(card)}；"
-                        "全身或半身，正面，表情自然，透明背景；" + suffix
+                        f"视觉小说角色立绘，单人，只画角色 {card.get('name') or cid}，"
+                        f"{_appearance(card)}；全身或半身，正面，表情自然；"
+                        "不要场景、不要其他人物、不要人群，纯色浅灰背景，便于后期抠图；" + suffix
                     ),
                     "size": "1024x1536",
-                    "background": "transparent",
+                    "background": "opaque",
                 }
-    background_limit, character_limit = _tier_limits(tier)
-    return list(backgrounds.values())[:background_limit] + list(characters.values())[:character_limit]
+    # 剧本里出现但暂未进入 show 步骤的角色，也单独生成立绘；
+    # 背景与立绘是两类资产，绝不合并成一张图。
+    for cid, info in (script.get("characters") or {}).items():
+        if cid in characters:
+            continue
+        card = cards.get(cid, {"id": cid, "name": (info or {}).get("name") if isinstance(info, dict) else cid})
+        characters[cid] = {
+            "id": f"characters/{cid}.png",
+            "kind": "character",
+            "character_id": cid,
+            "prompt": _clean(
+                f"视觉小说角色立绘，单人，只画角色 {card.get('name') or cid}，{_appearance(card)}；"
+                "全身或半身，正面，表情自然；不要场景、不要其他人物、不要人群，纯色浅灰背景，便于后期抠图；" + suffix
+            ),
+            "size": "1024x1536",
+            "background": "opaque",
+        }
+    # 场景/人物数量由小说内容决定，而不是由 preview/standard 固定上限截断；
+    # tier 只作为生成参数提示，后续可扩展为分辨率/质量档位。
+    return list(backgrounds.values()) + list(characters.values())
 
 
 class ArtService:
@@ -101,9 +133,13 @@ class ArtService:
         mock: bool = False,
         router: Any = None,
     ) -> None:
+        image_config = settings.public().get("image", {}) if settings else {}
         configured = bool(
             settings
-            and settings.public().get("image", {}).get("configured")
+            and any(
+                image_config.get(key)
+                for key in ("configured", "gpt_configured", "ark_configured")
+            )
         )
         self.mock = bool(mock or settings is None or not configured)
         self.router = None if self.mock else (router or build_image_router(settings))
@@ -144,6 +180,13 @@ class ArtService:
                 )
                 and cached_file.is_file()
                 and cached_file.stat().st_size > 1000
+                and (
+                    asset.get("kind") != "character"
+                    or (
+                        has_transparency(cached_file.read_bytes())
+                        and cached.get("background_removal") == BACKGROUND_REMOVAL_VERSION
+                    )
+                )
             ):
                 manifest.append(
                     {
@@ -181,7 +224,13 @@ class ArtService:
                         output_format="png",
                         watermark=False,
                     )
-                    project.write_bytes(f"assets/{relative}", result.data)
+                    image_data = result.data
+                    degraded = list(result.degraded)
+                    if asset.get("kind") == "character" and result.status == "ok":
+                        image_data, removed = remove_background_png(image_data)
+                        if not removed:
+                            degraded.append("transparent_background")
+                    project.write_bytes(f"assets/{relative}", image_data)
                     manifest.append(
                         {
                             **{key: asset[key] for key in ("id", "kind", "prompt", "size")},
@@ -190,10 +239,15 @@ class ArtService:
                             "model": result.model,
                             "status": result.status,
                             "file": f"assets/{relative}",
-                            "bytes": len(result.data),
+                            "bytes": len(image_data),
                             "latency_ms": result.latency_ms,
                             "fallback_from": result.fallback_from,
-                            "degraded": list(result.degraded),
+                            "degraded": degraded,
+                            **(
+                                {"background_removal": BACKGROUND_REMOVAL_VERSION if "transparent_background" not in degraded else "unavailable"}
+                                if asset.get("kind") == "character"
+                                else {}
+                            ),
                         }
                     )
                     if result.status == "ok":
@@ -266,16 +320,27 @@ class ArtService:
                     output_format="png",
                     watermark=False,
                 )
-                project.write_bytes(f"assets/{relative}", result.data)
+                image_data = result.data
+                degraded = list(result.degraded)
+                if asset.get("kind") == "character" and result.status == "ok":
+                    image_data, removed = remove_background_png(image_data)
+                    if not removed:
+                        degraded.append("transparent_background")
+                project.write_bytes(f"assets/{relative}", image_data)
                 record.update(
                     {
                         "provider": result.provider,
                         "model": result.model,
                         "status": result.status,
-                        "bytes": len(result.data),
+                        "bytes": len(image_data),
                         "latency_ms": result.latency_ms,
                         "fallback_from": result.fallback_from,
-                        "degraded": list(result.degraded),
+                        "degraded": degraded,
+                        **(
+                            {"background_removal": BACKGROUND_REMOVAL_VERSION if "transparent_background" not in degraded else "unavailable"}
+                            if asset.get("kind") == "character"
+                            else {}
+                        ),
                     }
                 )
                 if result.status == "ok":

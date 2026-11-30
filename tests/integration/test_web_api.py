@@ -90,7 +90,7 @@ class WebApiTests(unittest.TestCase):
         project = self._json(
             "POST",
             "/api/projects",
-            {"mode": "wish", "brief": "Web API 测试", "title": "Web 测试"},
+            {"mode": "wish", "brief": "Web API 测试", "title": "Web 测试", "assume_defaults": True},
         )["project"]
         project_id = project["id"]
         summary = self._wait(project_id, {"done", "failed", "needs_user"})
@@ -122,9 +122,59 @@ class WebApiTests(unittest.TestCase):
         one = self._json("GET", f"/api/projects/{project_id}/context/{run_id}")
         self.assertEqual(one["run_id"], run_id)
 
+    def test_wish_can_wait_for_user_clarification(self) -> None:
+        project = self._json(
+            "POST",
+            "/api/projects",
+            {"mode": "wish", "brief": "需要澄清", "assume_defaults": False},
+        )["project"]
+        project_id = project["id"]
+        summary = self._wait(project_id, {"needs_clarification", "done", "failed"})
+        self.assertEqual(summary["project"]["status"], "needs_clarification")
+        questions = (summary.get("clarification") or {}).get("questions") or []
+        self.assertTrue(questions)
+        answer = {questions[0]["id"]: "释然"}
+        self._json("POST", f"/api/projects/{project_id}/clarify", {"answers": answer})
+        final = self._wait(project_id, {"done", "failed"})
+        self.assertEqual(final["project"]["status"], "done")
+
+    def test_clarification_requires_answers_before_restart(self) -> None:
+        project = self._json(
+            "POST",
+            "/api/projects",
+            {"mode": "wish", "brief": "澄清轮次隔离", "assume_defaults": False},
+        )["project"]
+        project_id = project["id"]
+        summary = self._wait(project_id, {"needs_clarification", "done", "failed"})
+        self.assertEqual(summary["project"]["status"], "needs_clarification")
+        clarification = summary.get("clarification") or {}
+        self.assertEqual(clarification.get("round"), 1)
+        self.assertTrue(clarification.get("questions"))
+
+        status, _, data = self._request(
+            "POST", f"/api/projects/{project_id}/start", {}
+        )
+        self.assertEqual(status, 400)
+        self.assertEqual(json.loads(data.decode("utf-8"))["error"]["code"], "CLARIFICATION_REQUIRED")
+
+        first_question = clarification["questions"][0]
+        self._json(
+            "POST",
+            f"/api/projects/{project_id}/clarify",
+            {"answers": {first_question["id"]: "反转"}},
+        )
+        final = self._wait(project_id, {"done", "failed"})
+        self.assertEqual(final["project"]["status"], "done")
+        resolved = final.get("clarification") or {}
+        self.assertEqual(resolved.get("round"), 1)
+        self.assertEqual(resolved.get("status"), "resolved")
+        decisions = {item["question_id"]: item for item in resolved.get("decisions", [])}
+        self.assertEqual(decisions[first_question["id"]]["answer"], "反转")
+        self.assertEqual(decisions[first_question["id"]]["source"], "user")
+
     def test_vn_build_and_play(self) -> None:
         project = self._json(
-            "POST", "/api/projects", {"mode": "wish", "brief": "VN Web 测试"}
+            "POST", "/api/projects", {"mode": "wish", "brief": "VN Web 测试", "assume_defaults": True}
         )["project"]
         project_id = project["id"]
         self._wait(project_id, {"done"})
@@ -213,7 +263,7 @@ class WebApiTests(unittest.TestCase):
         result = self._json("POST", "/api/uploads", {"filename": "a.md", "text": "# 标题\n\n正文"})
         self.assertEqual(result["kind"], "text")
         self.assertIn("正文", result["text"])
-        project = self._json("POST", "/api/projects", {"mode": "wish", "brief": "删除测试", "start": False})["project"]
+        project = self._json("POST", "/api/projects", {"mode": "wish", "brief": "删除测试", "start": False, "assume_defaults": True})["project"]
         project_id = project["id"]
         deleted = self._json("DELETE", f"/api/projects/{project_id}")
         self.assertEqual(deleted["deleted"], project_id)

@@ -552,6 +552,15 @@ class MockBackend:
                     role,
                     task_id,
                 )
+            if task_id.startswith("vn_script_review"):
+                return self._result(
+                    self._review(
+                        "vn_script", verdict="pass", score=90, issues=[],
+                        summary="视觉小说脚本通过：人物 ID、场景覆盖与资源引用一致。",
+                    ),
+                    role,
+                    task_id,
+                )
             if task_id.startswith("chapter_review"):
                 parts = task_id.split(":")
                 chapter_id = parts[1] if len(parts) > 1 else "C01"

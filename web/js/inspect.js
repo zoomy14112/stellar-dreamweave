@@ -318,8 +318,9 @@
     const clarification = payload.clarification;
     if (clarification) {
       const node = panel("澄清状态");
+      const round = clarification.round ? `第 ${clarification.round} 轮 · ` : "";
       node.append(
-        el("p", "", `状态：${clarification.status || "—"}；问题 ${(clarification.questions || []).length} 个。`)
+        el("p", "", `${round}状态：${clarification.status || "—"}；问题 ${(clarification.questions || []).length} 个。`)
       );
       const questions = clarification.questions || [];
       if (questions.length) {

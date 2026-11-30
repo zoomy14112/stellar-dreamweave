@@ -48,8 +48,11 @@ class ArtTests(unittest.TestCase):
         assets = collect_assets(SCRIPT, BIBLE, tier="preview")
         kinds = [item["kind"] for item in assets]
         self.assertEqual(kinds.count("background"), 1)
-        self.assertEqual(kinds.count("character"), 1)
-        self.assertIn("透明背景", assets[1]["prompt"])
+        self.assertEqual(kinds.count("character"), 2)
+        self.assertIn("不要出现任何人物", assets[0]["prompt"])
+        self.assertIn("不要其他人物", assets[1]["prompt"])
+        self.assertIn("纯色浅灰背景", assets[1]["prompt"])
+        self.assertEqual(assets[1]["background"], "opaque")
 
     def test_mock_art_writes_placeholders(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -57,11 +60,12 @@ class ArtTests(unittest.TestCase):
                 mode="vn", brief="x", params=ProjectParams(), base_root=Path(tmp) / "projects"
             )
             result = ArtService(mock=True).generate_assets(project, SCRIPT, BIBLE, tier="preview")
-            self.assertEqual(result["count"], 2)
+            self.assertEqual(result["count"], 3)
             self.assertTrue(project.path("assets/backgrounds/S01.png").is_file())
             self.assertTrue(project.path("assets/characters/CH-001.png").is_file())
+            self.assertTrue(project.path("assets/characters/CH-002.png").is_file())
             manifest = json.loads(project.path("vn/assets_manifest.json").read_text(encoding="utf-8"))
-            self.assertEqual(len(manifest["assets"]), 2)
+            self.assertEqual(len(manifest["assets"]), 3)
 
 
 class CharacterAgentTests(unittest.TestCase):

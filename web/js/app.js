@@ -80,40 +80,183 @@
     return "";
   }
 
+  function safeHref(href) {
+    var value = String(href || "").trim();
+    if (/^(https?:|#|\/)/i.test(value)) return value;
+    if (/^[\w./-]+$/.test(value) && !value.startsWith("//")) return value;
+    return "#";
+  }
+
+  function inlineNodes(text) {
+    var fragment = document.createDocumentFragment();
+    var value = String(text || "");
+    var pattern = /(\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\([^)]+\)|\*[^*]+\*)/g;
+    var last = 0;
+    var match;
+    while ((match = pattern.exec(value)) !== null) {
+      if (match.index > last) fragment.appendChild(document.createTextNode(value.slice(last, match.index)));
+      var token = match[0];
+      if (token.startsWith("**")) {
+        fragment.appendChild(el("strong", "", token.slice(2, -2)));
+      } else if (token.startsWith("`")) {
+        fragment.appendChild(el("code", "", token.slice(1, -1)));
+      } else if (token.startsWith("[")) {
+        var linkMatch = token.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
+        var anchor = link(linkMatch[1], safeHref(linkMatch[2]), "inline-link");
+        fragment.appendChild(anchor);
+      } else {
+        fragment.appendChild(el("em", "", token.slice(1, -1)));
+      }
+      last = pattern.lastIndex;
+    }
+    if (last < value.length) fragment.appendChild(document.createTextNode(value.slice(last)));
+    return fragment;
+  }
+
+  function appendInline(parent, text) { parent.appendChild(inlineNodes(text)); }
+
   function mdBlock(text, className) {
     var box = el("div", className || "prose");
     var value = String(text || "");
+    if (className && className.indexOf("code-block") >= 0) {
+      var pre = el("pre", "code-block__pre", value);
+      box.appendChild(pre);
+      return box;
+    }
     if (!value.trim()) {
       box.appendChild(el("p", "empty", "暂无内容。"));
       return box;
     }
     var lines = value.split(/\r?\n/);
     var paragraph = [];
-    function flush() {
+
+    function flushParagraph() {
       if (!paragraph.length) return;
       var p = el("p", "");
-      p.textContent = paragraph.join(" ");
+      appendInline(p, paragraph.join(" "));
       box.appendChild(p);
       paragraph = [];
     }
-    lines.forEach(function (line) {
-      var trimmed = line.trim();
-      if (!trimmed) { flush(); return; }
-      var heading = trimmed.match(/^(#{1,4})\s+(.*)$/);
-      if (heading) {
-        flush();
-        box.appendChild(el("h" + Math.min(4, heading[1].length + 1), "prose__heading", heading[2]));
-      } else if (trimmed.startsWith("> ")) {
-        flush();
-        box.appendChild(el("blockquote", "", trimmed.slice(2)));
-      } else if (/^[-*]\s+/.test(trimmed)) {
-        flush();
-        box.appendChild(el("p", "prose__bullet", "· " + trimmed.replace(/^[-*]\s+/, "")));
-      } else {
-        paragraph.push(trimmed);
+
+    function tableAt(index) {
+      if (index + 1 >= lines.length) return null;
+      var header = lines[index].trim();
+      var divider = lines[index + 1].trim();
+      if (!header.startsWith("|") || !/^\|?[\s:|-]+\|?$/.test(divider) || divider.indexOf("-") < 0) return null;
+      var rows = [];
+      var cursor = index + 2;
+      while (cursor < lines.length && lines[cursor].trim().startsWith("|")) {
+        rows.push(lines[cursor].trim());
+        cursor += 1;
       }
-    });
-    flush();
+      return { header: header, rows: rows, next: cursor };
+    }
+
+    function cells(line) {
+      var value = line.trim();
+      if (value.startsWith("|")) value = value.slice(1);
+      if (value.endsWith("|")) value = value.slice(0, -1);
+      return value.split("|").map(function (cell) { return cell.trim(); });
+    }
+
+    for (var index = 0; index < lines.length; index += 1) {
+      var raw = lines[index];
+      var trimmed = raw.trim();
+      if (!trimmed) { flushParagraph(); continue; }
+
+      if (trimmed.startsWith("```")) {
+        flushParagraph();
+        var codeLines = [];
+        index += 1;
+        while (index < lines.length && !lines[index].trim().startsWith("```")) {
+          codeLines.push(lines[index]);
+          index += 1;
+        }
+        var pre = el("pre", "prose__code");
+        pre.appendChild(el("code", "", codeLines.join("\n")));
+        box.appendChild(pre);
+        continue;
+      }
+
+      var table = tableAt(index);
+      if (table) {
+        flushParagraph();
+        var node = el("table", "prose__table");
+        var thead = el("thead", "");
+        var headRow = el("tr", "");
+        cells(table.header).forEach(function (cell) {
+          var th = el("th", "");
+          appendInline(th, cell);
+          headRow.appendChild(th);
+        });
+        thead.appendChild(headRow);
+        node.appendChild(thead);
+        var tbody = el("tbody", "");
+        table.rows.forEach(function (row) {
+          var tr = el("tr", "");
+          cells(row).forEach(function (cell) {
+            var td = el("td", "");
+            appendInline(td, cell);
+            tr.appendChild(td);
+          });
+          tbody.appendChild(tr);
+        });
+        node.appendChild(tbody);
+        box.appendChild(node);
+        index = table.next - 1;
+        continue;
+      }
+
+      var heading = trimmed.match(/^(#{1,6})\s+(.*)$/);
+      if (heading) {
+        flushParagraph();
+        var h = el("h" + Math.min(5, heading[1].length + 1), "prose__heading");
+        appendInline(h, heading[2]);
+        box.appendChild(h);
+        continue;
+      }
+
+      if (/^(-{3,}|\*{3,}|_{3,})$/.test(trimmed)) {
+        flushParagraph();
+        box.appendChild(el("hr", ""));
+        continue;
+      }
+
+      if (/^[-*+]\s+/.test(trimmed) || /^\d+\.\s+/.test(trimmed)) {
+        flushParagraph();
+        var ordered = /^\d+\.\s+/.test(trimmed);
+        var list = el(ordered ? "ol" : "ul", "prose__list");
+        while (index < lines.length) {
+          var item = lines[index].trim();
+          var itemMatch = ordered ? item.match(/^\d+\.\s+(.*)$/) : item.match(/^[-*+]\s+(.*)$/);
+          if (!itemMatch) break;
+          var li = el("li", "");
+          appendInline(li, itemMatch[1]);
+          list.appendChild(li);
+          index += 1;
+        }
+        index -= 1;
+        box.appendChild(list);
+        continue;
+      }
+
+      if (trimmed.startsWith(">")) {
+        flushParagraph();
+        var quoteLines = [];
+        while (index < lines.length && lines[index].trim().startsWith(">")) {
+          quoteLines.push(lines[index].trim().replace(/^>\s?/, ""));
+          index += 1;
+        }
+        index -= 1;
+        var quote = el("blockquote", "");
+        appendInline(quote, quoteLines.join(" "));
+        box.appendChild(quote);
+        continue;
+      }
+
+      paragraph.push(trimmed);
+    }
+    flushParagraph();
     return box;
   }
 
@@ -197,6 +340,9 @@
       source.onmessage = function (event) {
         var data = null;
         try { data = JSON.parse(event.data); } catch (error) { return; }
+        // 重连/新任务时服务端会回放历史；历史里的 done/error 不能当成当前任务结束，
+        // 否则“重新构建”或“开始/继续”会触发 reload 循环。
+        if (data.replay && ["done", "error", "cancelled"].indexOf(data.type) >= 0) return;
         state.liveEvents.push(data);
         var log = $("#live-log");
         if (log) {
@@ -479,15 +625,21 @@
     }
     var grid = el("div", "form-grid");
     if (!isVn) grid.appendChild(field("章数", input("chapters", 3, "number", { min: 1, max: 12 })));
-    grid.appendChild(field("长度", select("length", "short", [
-      { value: "short", label: "短篇（3–5 千字）" },
-      { value: "medium", label: "中篇" },
-      { value: "long", label: "长篇" }
-    ])));
+    if (!isVn) {
+      grid.appendChild(field("长度", select("length", "short", [
+        { value: "short", label: "短篇（3–5 千字）" },
+        { value: "medium", label: "中篇" },
+        { value: "long", label: "长篇" }
+      ])));
+    }
     grid.appendChild(field("内容分级", select("rating", "general", [
       { value: "general", label: "大众" }, { value: "mild", label: "轻度" }
     ])));
-    grid.appendChild(field("用户画像", select("profile", "default", [{ value: "default", label: "默认创作者" }].concat(state.profiles.map(function (p) { return { value: p.id, label: p.label }; })))));
+    var profileOptions = state.profiles.map(function (p) { return { value: p.id, label: p.label }; });
+    if (!profileOptions.some(function (item) { return item.value === "default"; })) {
+      profileOptions.unshift({ value: "default", label: "默认创作者" });
+    }
+    grid.appendChild(field("用户画像", select("profile", "default", profileOptions)));
     form.appendChild(grid);
     var styleSelect = select("style", "auto", [{ value: "auto", label: "自动匹配" }].concat(state.styles.filter(function (s) { return s.id !== "auto"; }).map(function (s) { return { value: s.id, label: s.label }; })));
     if (!isVn) form.appendChild(field("风格", styleSelect));
@@ -518,10 +670,16 @@
     modeNote.appendChild(el("span", "field__label", "运行模式"));
     modeNote.appendChild(el("p", "note", backendMode + "；由服务启动参数决定。"));
     runMode.appendChild(modeNote);
-    runMode.appendChild(field("审查警告", select("accept_warnings", "no", [
+    runMode.appendChild(field("审查警告", select("accept_warnings", mode === "continue" ? "yes" : "no", [
       { value: "no", label: "严格：两轮不过就暂停" },
       { value: "yes", label: "非阻断警告继续" }
     ])));
+    if (mode === "wish") {
+      runMode.appendChild(field("澄清方式", select("assume_defaults", "ask", [
+        { value: "ask", label: "先让我选择澄清问题" },
+        { value: "default", label: "自动采用默认值" }
+      ])));
+    }
     runMode.appendChild(field("开始时", select("start", "yes", [
       { value: "yes", label: "立即开始" }, { value: "no", label: "只创建项目" }
     ])));
@@ -553,6 +711,7 @@
       voice: value("voice") || "key",
       start: value("start") === "yes",
       accept_warnings: value("accept_warnings") === "yes",
+      assume_defaults: value("assume_defaults") === "default",
       params: {
         chapters: Number(value("chapters") || 3),
         length: value("length") || "short",
@@ -644,8 +803,21 @@
         if (!window.confirm("确定取消当前任务？")) return;
         try { await API.cancel(project.id); showToast("已发送取消请求"); } catch (error) { showToast(error.message); }
       }, "btn btn--ghost"));
-    } else if (["created", "failed", "needs_user", "needs_clarification", "cancelled"].indexOf(project.status) >= 0) {
-      actions.appendChild(button(project.status === "needs_clarification" ? "提交澄清后开始" : "开始 / 继续", async function () {
+    } else if (project.status === "needs_clarification") {
+      actions.appendChild(button("去回答澄清", function () {
+        if (tab !== "overview") {
+          location.hash = "#/project/" + encodeURIComponent(project.id);
+          window.setTimeout(function () {
+            var node = document.querySelector(".clarification-card");
+            if (node) node.scrollIntoView({ behavior: "smooth", block: "center" });
+          }, 350);
+          return;
+        }
+        var card = document.querySelector(".clarification-card");
+        if (card) card.scrollIntoView({ behavior: "smooth", block: "center" });
+      }, "btn btn--primary"));
+    } else if (["created", "failed", "needs_user", "cancelled"].indexOf(project.status) >= 0) {
+      actions.appendChild(button("开始 / 继续", async function () {
         try { await API.start(project.id, {}); showToast("任务已启动"); location.reload(); } catch (error) { showToast(error.message); }
       }, "btn btn--primary"));
     }
@@ -715,7 +887,7 @@
     if (vn && vn.index) costCard.appendChild(link("打开视觉小说 →", vn.play_url, "btn btn--ghost"));
     grid.appendChild(costCard);
 
-    if (summary.project.status === "needs_clarification" && summary.clarification) {
+    if (summary.clarification && (summary.clarification.questions || []).length) {
       grid.appendChild(clarificationCard(projectId, summary.clarification));
     }
     body.appendChild(grid);
@@ -724,24 +896,62 @@
 
   function clarificationCard(projectId, clarification) {
     var questions = clarification.questions || [];
-    var wrap = card("需要你确认", null, "panel--warn");
+    var decisions = clarification.decisions || [];
+    var answerFor = {};
+    decisions.forEach(function (decision) { answerFor[decision.question_id] = decision; });
+    var wrap = card("澄清问题", null, clarification.status === "pending" ? "panel--warn" : "");
+    wrap.classList.add("clarification-card");
+    var roundLabel = clarification.round ? "第 " + clarification.round + " 轮 · " : "";
+    wrap.appendChild(el("p", "muted", roundLabel + "状态：" + (clarification.status || "unknown")));
+    var resolvedCount = questions.filter(function (question) {
+      var decision = answerFor[question.id];
+      return decision && decision.status === "resolved";
+    }).length;
+    if (clarification.status === "pending" && resolvedCount > 0) {
+      wrap.appendChild(el("p", "note", "本轮已确认的回答会保留；新问题请逐条回答后提交。"));
+    }
     var form = el("form", "clarify-form");
     questions.forEach(function (question) {
-      var control;
-      if (question.options && question.options.length) {
-        control = select(question.id, question.default || question.options[0], question.options.map(function (option) { return { value: option, label: option }; }));
+      var item = el("div", "clarify-item");
+      item.appendChild(el("b", "", question.question || question.id));
+      var meta = [];
+      if (question.impact) meta.push("影响：" + question.impact);
+      if (question.options && question.options.length) meta.push("选项：" + question.options.join(" / "));
+      if (question.default) meta.push("默认：" + question.default);
+      if (meta.length) item.appendChild(el("small", "muted", meta.join(" · ")));
+      var decision = answerFor[question.id];
+      if (decision && decision.status === "resolved") {
+        item.appendChild(el("p", "note", "回答：" + (decision.answer || "—") + "（来源：" + (decision.source || "—") + "）"));
       } else {
-        control = input(question.id, question.default || "", "text");
+        var control;
+        if (question.options && question.options.length) {
+          control = select(question.id, question.default || question.options[0], question.options.map(function (option) { return { value: option, label: option }; }));
+        } else {
+          control = input(question.id, question.default || "", "text");
+        }
+        item.appendChild(field("你的回答", control));
       }
-      form.appendChild(field(question.question + (question.impact ? "（" + question.impact + "）" : ""), control));
+      form.appendChild(item);
     });
-    form.appendChild(actionRow([button("提交并继续", async function (event) {
-      event.preventDefault();
-      var data = new FormData(form);
-      var answers = {};
-      questions.forEach(function (question) { answers[question.id] = data.get(question.id) || ""; });
-      try { await API.clarify(projectId, answers); showToast("已提交，继续创作"); location.reload(); } catch (error) { showToast(error.message); }
-    }, "btn btn--primary")]));
+    if (clarification.status === "pending") {
+      form.appendChild(actionRow([button("提交并继续", async function (event) {
+        event.preventDefault();
+        var data = new FormData(form);
+        var answers = {};
+        questions.forEach(function (question) {
+          var current = data.get(question.id);
+          if (current !== null) {
+            answers[question.id] = current || "";
+            return;
+          }
+          var decision = answerFor[question.id];
+          if (decision && decision.status === "resolved" && decision.answer) {
+            answers[question.id] = decision.answer;
+          }
+        });
+        try { await API.clarify(projectId, answers); showToast("已提交，继续创作"); location.reload(); } catch (error) { showToast(error.message); }
+      }, "btn btn--primary")]));
+    }
     wrap.appendChild(form);
     return wrap;
   }
@@ -894,7 +1104,23 @@
     top.appendChild(frame);
     body.appendChild(top);
     var stats = (vn.build && vn.build.stats) || {};
+    var review = vn.build && vn.build.supervisor;
     var grid = el("div", "vn-meta-grid");
+    if (review) {
+      var reviewCard = card("脚本监督", null);
+      reviewCard.appendChild(el("p", "big-status " + (review.verdict === "pass" ? "is-ok" : "is-warn"), review.verdict + " · " + (review.score || 0) + " 分"));
+      reviewCard.appendChild(el("p", "", review.summary || ""));
+      var reviewList = el("div", "decision-list");
+      (review.issues || []).slice(0, 6).forEach(function (issue) {
+        var row = el("div", "decision-item");
+        row.appendChild(el("b", "", issue.id || ""));
+        row.appendChild(el("span", "", issue.evidence || issue.category || ""));
+        row.appendChild(el("small", "muted", issue.severity || ""));
+        reviewList.appendChild(row);
+      });
+      reviewCard.appendChild(reviewList);
+      grid.appendChild(reviewCard);
+    }
     var statCard = card("脚本", null);
     statCard.appendChild(el("p", "", (stats.scenes || 0) + " 个场景 · " + (stats.dialogue || 0) + " 句台词 · " + (stats.text_chars || 0) + " 字"));
     statCard.appendChild(el("p", "muted", "资源清单：" + ((vn.assets && vn.assets.resources) || []).length + " 项"));
@@ -980,6 +1206,23 @@
       } catch (error) { msg.textContent = error.message; }
     }, "btn btn--primary")]));
     body.appendChild(panel);
+    var questions = value.questions || [];
+    if (questions.length) {
+      var qCard = card("圣经中的澄清问题", null);
+      var qList = el("div", "decision-list");
+      questions.forEach(function (question, index) {
+        var row = el("div", "clarify-item");
+        row.appendChild(el("b", "", (question.id || ("q" + (index + 1))) + " · " + (question.question || "")));
+        var bits = [];
+        if (question.options && question.options.length) bits.push("选项：" + question.options.join(" / "));
+        if (question.default) bits.push("默认：" + question.default);
+        if (question.impact) bits.push("影响：" + question.impact);
+        if (bits.length) row.appendChild(el("small", "muted", bits.join(" · ")));
+        qList.appendChild(row);
+      });
+      qCard.appendChild(qList);
+      body.appendChild(qCard);
+    }
   }
 
   async function renderContextTab(body, projectId) {

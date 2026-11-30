@@ -27,6 +27,14 @@ class BibleValidationTests(unittest.TestCase):
         self.assertTrue(any(issue.category == "character" for issue in issues))
         self.assertTrue(is_blocking(issues))
 
+    def test_character_name_and_appearance_are_checked(self) -> None:
+        data = copy.deepcopy(MOCK_BIBLE)
+        data["characters"][0]["name"] = "他"
+        data["characters"][1]["appearance"] = {}
+        issues = validate_bible(Bible.from_dict(data))
+        self.assertTrue(any("不像真实人名" in issue.evidence for issue in issues))
+        self.assertTrue(any("缺少可见外观特征" in issue.evidence for issue in issues))
+
     def test_duplicate_ids_and_empty_outline(self) -> None:
         data = copy.deepcopy(MOCK_BIBLE)
         data["characters"][1]["id"] = data["characters"][0]["id"]

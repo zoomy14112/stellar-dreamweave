@@ -263,7 +263,7 @@ class Settings:
 
     ark_api_url: str = "https://ark.cn-beijing.volces.com/api/v3"
     ark_api_key: str = field(default="", repr=False)
-    ark_model: str = "doubao-seedream-5-5-261028"
+    ark_model: str = "doubao-seedream-5-0-flash-260915"
     ark_size: str = "2048x1152"
     ark_timeout: int = 240
     ark_watermark: bool = False
@@ -354,7 +354,7 @@ class Settings:
             image_placeholder_on_failure=_as_bool(env, "IMAGE_PLACEHOLDER_ON_FAILURE", True),
             ark_api_url=get("ARK_API_URL", "https://ark.cn-beijing.volces.com/api/v3").rstrip("/"),
             ark_api_key=get_key("ARK_API_KEY"),
-            ark_model=get("ARK_MODEL", "doubao-seedream-5-5-261028"),
+            ark_model=get("ARK_MODEL", "doubao-seedream-5-0-flash-260915"),
             ark_size=get("ARK_SIZE", "2048x1152"),
             ark_timeout=ark_timeout,
             ark_watermark=_as_bool(env, "ARK_WATERMARK", False),

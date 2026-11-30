@@ -431,7 +431,7 @@ def write_report(
             lines.append(
                 "方舟鉴权已通过，但当前账号尚未开通该图片模型。"
                 "请到方舟控制台的“开通管理”激活 `ARK_MODEL` 对应的 Seedream 模型；"
-                "若账号没有图片额度，继续使用 GPT 主用 + 占位兜底。"
+                "若账号没有图片额度，回退 GPT 备用 + 占位兜底。"
             )
         elif "No available compatible accounts" in joined_image:
             lines.append(

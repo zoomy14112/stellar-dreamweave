@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -48,6 +49,61 @@ class ContinuationTests(unittest.TestCase):
             self.assertEqual(result.quality["verdict"], "pass")
             self.assertGreaterEqual(result.quality["score"], 80)
             self.assertTrue(project.path("continuation/contract.md").is_file())
+
+    def test_low_temperature_blockers_do_not_abort_continuation(self) -> None:
+        class BlockingBackend(MockBackend):
+            def complete(self, **kwargs):
+                if kwargs.get("role") == "supervise" and str(kwargs.get("task_id", "")).startswith("chapter_review"):
+                    return self._result(
+                        json.dumps(
+                            {
+                                "artifact_id": "C01",
+                                "verdict": "revise",
+                                "score": 60,
+                                "issues": [
+                                    {
+                                        "id": "ISS-BLOCK",
+                                        "severity": "blocker",
+                                        "category": "style",
+                                        "quote": "测试",
+                                        "rule_id": "ST-001",
+                                        "evidence": "低温度测试注入的阻断问题",
+                                        "fix": "升温重写或人工处理",
+                                    }
+                                ],
+                                "summary": "测试用：持续阻断",
+                                "sources": [],
+                            },
+                            ensure_ascii=False,
+                        ),
+                        kwargs["role"],
+                        kwargs["task_id"],
+                    )
+                return super().complete(**kwargs)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Project.create(
+                mode="continue",
+                brief="续写",
+                params=ProjectParams(chapters=1, dial=0),
+                base_root=Path(tmp) / "projects",
+                original_text=ORIGINAL,
+            )
+            result = ContinuationPipeline(
+                project,
+                BlockingBackend(),
+                params=ProjectParams(chapters=1, dial=0),
+                accept_warnings=True,
+            ).run()
+            self.assertEqual(result.status, "done")
+            self.assertEqual(result.quality["verdict"], "needs_user")
+            self.assertTrue(
+                any(
+                    decision.get("blockers")
+                    for decision in project.load_decisions()
+                    if decision.get("kind") == "accept_warnings"
+                )
+            )
 
     def test_contract_contains_frozen_hash(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

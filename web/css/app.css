@@ -1080,3 +1080,30 @@ code {
   .footer { flex-direction: column; }
 }
 .asset-retry { margin: 6px 8px 0; padding: 3px 8px; font-size: 10px; }
+
+/* 圣经/章节/上下文等直接放在 panel 里的编辑框，必须占满可用宽度 */
+textarea.editor,
+.editor,
+textarea.code-editor {
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+textarea.code-editor {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.65;
+  min-height: 420px;
+  white-space: pre;
+  overflow: auto;
+}
+.clarify-item { padding: 9px 0; border-bottom: 1px dashed var(--line); font-size: 13px; }
+.clarify-item b { display: block; margin-bottom: 4px; }
+.clarify-item .field { margin: 8px 0 0; }
+.prose__table { width: 100%; border-collapse: collapse; margin: 12px 0; font-family: var(--font-sans); font-size: 12px; }
+.prose__table th, .prose__table td { border: 1px solid var(--line); padding: 7px 9px; text-align: left; vertical-align: top; }
+.prose__table th { background: rgba(184,137,59,.1); color: var(--ink); font-weight: 600; }
+.prose__table tr:nth-child(even) td { background: rgba(28,25,22,.025); }
+.prose__list { margin: .6em 0 1em; padding-left: 1.4em; }
+.prose__code, .code-block__pre { margin: 12px 0; padding: 12px; border-radius: 10px; background: var(--night); color: #e9e2d4; font-family: var(--font-mono); font-size: 11px; line-height: 1.65; overflow: auto; white-space: pre-wrap; word-break: break-word; }
+.inline-link { color: var(--vermilion); text-decoration: underline; text-underline-offset: 2px; }

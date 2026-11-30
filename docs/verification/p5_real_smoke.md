@@ -1,12 +1,12 @@
 # P5 真实 API 冒烟记录
 
 - 时间：2026-11-26
-- 自动化测试：181 项全绿；19/19 场景通过
+- 自动化测试：189 项全绿；19/19 场景通过
 - 主模型：`deepseek-flash`（Anthropic 协议）
-- 图像：`gpt-image-2`（GPT 兼容通道）
+- 图像：`IMAGE_PROVIDER=ark` 主用、`gpt-image-2` 备用；方舟 `doubao-seedream-5-0-flash-260915` 已确认开通并真实出图
 - 语音：`FunAudioLLM/CosyVoice2-0.5B`（SiliconFlow）
 - 搜索：博查
-- 方舟 Ark：Key 鉴权已通过；账号尚未开通 Seedream 图片模型（404 `ModelNotOpen`），本次使用 GPT 主用
+- 方舟 Ark：Key 鉴权已通过；`doubao-seedream-5-0-flash-260915` 已开通并成功生成 2048×1152 PNG；当前配置 Ark 主用、GPT 备用
 
 ## 1. 四类服务探针
 
@@ -58,7 +58,7 @@ python scripts/probe_models.py --all --yes --report docs/verification/p5_probe.m
 - 命令：`python scripts/smoke_real.py --mode vn --project 20261126_222952_wish_3981 --tier preview --voice key`
 - 状态：`done`
 - 场景：3；台词：1；作画：3 张；配音：1 条 MP3
-- 图像：`gpt-image-2`，1536×1024 背景 2 张 + 1024×1536 立绘 1 张（立绘透明背景降级为不透明，已记入 `degraded`）
+- 图像：本次 VN 冒烟在 flash 开通前执行，5.5 返回 404 后回退 `gpt-image-2`；1536×1024 背景 2 张 + 1024×1536 立绘 1 张（立绘透明背景降级为不透明，已记入 `degraded`）。方舟 flash 已另行确认，见 `docs/verification/ark_flash_probe.md`
 - 语音：CosyVoice2，MP3（ID3/MPEG，128kbps，44.1kHz）
 - 构建校验：`verify ok`；预览档未生成的背景/立绘由本地占位图补齐，清单记录在 `assets.json.missing`
 - 成本：文本调用 26 次，图像 3 张，TTS 3 字符
@@ -74,14 +74,13 @@ python scripts/probe_models.py --all --yes --report docs/verification/p5_probe.m
 ## 5. 方舟 Ark 说明
 
 - Key 鉴权已通过：`GET /api/v3/models` 可正常返回模型列表。
-- `POST /api/v3/images/generations` 对以下模型均返回 404 `ModelNotOpen`：
+- **已开通并实测成功**：`doubao-seedream-5-0-flash-260915`（2048×1152 PNG，约 3.1–3.8 MB / 10–15 秒；报告 `docs/verification/ark_flash_probe.md`）。
+- 以下候选仍返回 404 `ModelNotOpen`（保留为可切换但未开通）：
   - `doubao-seedream-5-5-261028`
-  - `doubao-seedream-5-0-flash-260915`
   - `doubao-seedream-5-0-pro-260628`
   - `doubao-seedream-4-0-20260415`
   - `doubao-seedream-5-0-260128`
-- 账号提示：`Your account 2134976655 has not activated the model ... Please activate the model service in the Ark Console.`
-- 结论：代码适配层、Mock 合同与回退策略均已完成；真实方舟出图需要在方舟控制台“开通管理”激活至少一个 Seedream 图片模型后再补测。
+- 结论：**Ark flash 主用 + GPT 备用均已真实跑通**；5.5 等模型待控制台开通后可直接改 `ARK_MODEL`。
 
 ## 6. 失败与修复记录
 
@@ -94,3 +93,13 @@ python scripts/probe_models.py --all --yes --report docs/verification/p5_probe.m
 | VN 构建重建时重复生图 | 增加 prompt 缓存：同 prompt 文件存在则复用，未重复计费 |
 | VN 构建任务误传 `accept_warnings` | 从 VNMode 调用中移除，任务恢复正常 |
 | 播放器/脚本 XSS 风险 | 所有故事文本用 `textContent`；内嵌 JSON 转义 `</script>`；构建后校验无外部 URL/fetch |
+
+## 7. Bug 修复后的追加真实验证（2026-11-28）
+
+- 项目：`20261128_100821_vn_bc07`
+- 输入：用户完整小说全文（673 字），不是 brief
+- 脚本：**6 个场景 / 12 句台词**，不再按 preview 档位截断
+- 资产：**9 个**（6 张场景背景 + 3 张角色立绘），全部由 Ark `doubao-seedream-5-0-flash-260915` 生成，`build.json verify.missing = []`
+- 立绘：3 张均为 `RGBA 1024×1536`，alpha 范围 `(0, 255)`，背景已自动移除
+- 监督：`review/vn_script.json` 为 `revise / 72`，质量标记 `needs_user`，问题保留，未静默放行
+- 说明：场景图数量由小说场景自动决定，不再使用 `preview=3/standard=8` 的固定背景上限。

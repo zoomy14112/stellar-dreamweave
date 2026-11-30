@@ -6,8 +6,8 @@ from dataclasses import dataclass
 from typing import Any, Callable
 
 from studio.agents.director import DirectorAgent
-from studio.agents.roles import PreprocessorAgent
-from studio.contracts import Bible
+from studio.agents.roles import PreprocessorAgent, SupervisorAgent
+from studio.contracts import Bible, Review
 from studio.logging import AgentLogger
 from studio.memory.profile import Profile
 from studio.memory.project import Project
@@ -15,6 +15,7 @@ from studio.params import ProjectParams
 from studio.pipeline.cancel import PipelineCancelled
 from studio.pipeline.continuation import ContinuationError
 from studio.skills_loader import Skill, load_all_skills
+from studio.validators.rules import is_blocking, validate_bible
 from studio.tools.art import ArtService
 from studio.tools.voice import VoiceService
 from studio.vn.builder import build_vn, verify_bundle
@@ -125,13 +126,24 @@ class VNMode:
             "章节/场景清单。人物说话方式必须能从原文得到依据。\n\n"
             f"【完整小说】\n{text}"
         )
-        return agent.run(
+        bible = agent.run(
             brief,
             self.params,
             self.profile,
             mode="vn",
             task_id="vn:analyze",
         )
+        issues = validate_bible(bible)
+        if is_blocking(issues):
+            review = Review(
+                artifact_id="bible",
+                verdict="revise",
+                score=60,
+                issues=issues,
+                summary="视觉小说预处理的人物名/外观/设定需要修正。",
+            )
+            bible = agent.revise(bible, review, self.params, self.profile)
+        return bible
 
     def run(self, manuscript: str | None = None, *, title: str | None = None) -> VNResult:
         self._check_cancel("vn")
@@ -178,6 +190,42 @@ class VNMode:
         )
         self._emit("vn_direct", f"脚本已生成：{script_stats(script)['scenes']} 个场景")
 
+        self.project.update_stage("vn_supervise", "running")
+        vn_review = None
+        try:
+            vn_review = SupervisorAgent(
+                self.skills["supervise"],
+                self.backend,
+                tools=self.tools,
+                logger=self.logger,
+                project=self.project,
+            ).review_vn_script(self.bible, script, text)
+            self.project.save_review("vn_script", vn_review, round_no=1)
+            self.project.write_json("vn/supervisor_review.json", vn_review.to_dict())
+            if vn_review.verdict == "pass":
+                self._emit("vn_supervise", f"脚本监督通过（{vn_review.score}）")
+                self.project.update_stage("vn_supervise", "done", message="通过")
+            else:
+                self.project.record_decision(
+                    "vn_script_review",
+                    {
+                        "verdict": vn_review.verdict,
+                        "score": vn_review.score,
+                        "issues": [issue.id for issue in vn_review.issues],
+                    },
+                )
+                self._emit(
+                    "vn_supervise",
+                    f"脚本监督未通过（{vn_review.verdict} / {vn_review.score}），已记录问题并继续构建",
+                )
+                self.project.update_stage(
+                    "vn_supervise", "done", message=f"{vn_review.verdict}（问题已记录）"
+                )
+        except Exception as exc:  # noqa: BLE001 - 监督失败不能吞掉构建，但必须留下证据
+            self._emit("vn_supervise", f"脚本监督调用失败：{exc}")
+            self.project.record_decision("vn_script_review_error", {"message": str(exc)[:500]})
+            self.project.update_stage("vn_supervise", "done", message="监督调用失败，已记录")
+
         self.project.update_stage("vn_art", "running")
         art_service = ArtService(
             self.settings,
@@ -222,6 +270,7 @@ class VNMode:
                 "build": build,
                 "verify": verify,
                 "stats": script_stats(script),
+                "supervisor": vn_review.to_dict() if vn_review is not None else None,
                 "art_count": art["count"],
                 "voice_count": len(voice.get("items", [])),
             },
@@ -255,11 +304,15 @@ class VNMode:
         quality["vn"] = {
             "index": build["index"],
             "stats": script_stats(script),
+            "supervisor": vn_review.to_dict() if vn_review is not None else None,
             "art_count": art["count"],
             "missing_assets": [item["path"] for item in build.get("resources", []) if item.get("status") != "ok"],
             "voice_count": len(voice.get("items", [])),
             "voice_missing": len(voice.get("missing", [])),
         }
+        if vn_review is not None and vn_review.verdict != "pass":
+            quality["verdict"] = "needs_user"
+            quality["summary"] = str(quality.get("summary") or "") + " VN 脚本监督提出问题，见 review/vn_script.json。"
         if self.project.path("quality.md").is_file():
             quality_markdown = self.project.read_text("quality.md")
         else:
@@ -271,6 +324,8 @@ class VNMode:
                 f"- 台词：{script_stats(script)['dialogue']}\n"
                 f"- 资产：{art['count']}（占位 {len([item for item in build.get('resources', []) if item.get('status') != 'ok'])}）\n"
                 f"- 配音：{len(voice.get('items', []))} 句（缺音 {len(voice.get('missing', []))}）\n"
+                f"- 脚本监督：{vn_review.verdict if vn_review is not None else '未完成'}"
+                f"（{vn_review.score if vn_review is not None else '—'} 分，问题 {len(vn_review.issues) if vn_review is not None else 0} 条）\n"
                 f"- 构建校验：{'ok' if verify.get('ok') else 'failed'}\n"
             )
         self.project.save_quality(quality, quality_markdown)

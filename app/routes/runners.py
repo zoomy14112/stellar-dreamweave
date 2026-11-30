@@ -13,7 +13,7 @@ from studio.memory.project import Project, ProjectError
 from studio.params import ProjectParams
 from studio.pipeline.cancel import PipelineCancelled
 from studio.pipeline.continuation import ContinuationPipeline
-from studio.pipeline.text_mode import WishPipeline
+from studio.pipeline.text_mode import PipelineError, WishPipeline
 from studio.pipeline.vn_mode import VNMode
 from studio.tools.registry import build_registry
 
@@ -89,8 +89,8 @@ def create_project(settings: Settings, body: dict[str, Any]) -> Project:
         "tier": str(body.get("tier") or params.vn_tier or "preview"),
         "voice": str(body.get("voice") or params.voice_mode or "key"),
         "director_llm": bool(body.get("director_llm")),
-        "assume_defaults": bool(body.get("assume_defaults", True)),
-        "accept_warnings": bool(body.get("accept_warnings")),
+        "assume_defaults": bool(body.get("assume_defaults", mode != "wish")),
+        "accept_warnings": bool(body.get("accept_warnings", mode == "continue")),
         "direction": str(body.get("direction") or ""),
     }
     project.save()
@@ -127,6 +127,9 @@ def runner_for(
 
         try:
             if kind == "wish":
+                submission = (options or {}).get("clarification_submission") or {}
+                if not isinstance(submission, dict):
+                    submission = {}
                 result = WishPipeline(
                     project,
                     backend,
@@ -134,7 +137,10 @@ def runner_for(
                     profile=profile,
                     on_event=publish_event,
                     secrets=secrets,
-                    clarification_answers=(options or {}).get("clarification_answers") or {},
+                    clarification_answers=submission.get("answers")
+                    or (options or {}).get("clarification_answers")
+                    or {},
+                    clarification_scope=submission.get("questions") or None,
                     assume_defaults=bool((options or {}).get("assume_defaults", True)),
                     cancel_event=cancel_event,
                     accept_warnings=bool((options or {}).get("accept_warnings")),
@@ -155,7 +161,7 @@ def runner_for(
                     on_event=publish_event,
                     secrets=secrets,
                     cancel_event=cancel_event,
-                    accept_warnings=bool((options or {}).get("accept_warnings")),
+                    accept_warnings=bool((options or {}).get("accept_warnings", True)),
                 ).run()
                 return {
                     "project_id": project_id,
@@ -169,7 +175,14 @@ def runner_for(
                     or project.path("continuation/full.md").is_file()
                 ):
                     raise ValueError("视觉小说需要完整小说全文；请先在创作模式生成成稿或直接提供全文")
-                image_ready = bool(settings.public().get("image", {}).get("configured")) if not mock else False
+                image_config = settings.public().get("image", {})
+                image_ready = bool(
+                    not mock
+                    and any(
+                        image_config.get(key)
+                        for key in ("configured", "gpt_configured", "ark_configured")
+                    )
+                )
                 voice_ready = bool(
                     settings.voice_api_url and settings.voice_api_key and settings.voice_model_1
                 ) if not mock else False
@@ -202,6 +215,16 @@ def runner_for(
                 }
             raise ValueError(f"未知任务类型：{kind}")
         except PipelineCancelled:
+            raise
+        except PipelineError:
+            # needs_clarification / needs_user 是预期暂停，不是任务失败；
+            # 保留项目状态，让前端展示澄清卡或用户决策。
+            if str(project.data.get("status") or "") in {"needs_clarification", "needs_user"}:
+                raise
+            try:
+                project.record_error(kind, "任务在预期阶段中止")
+            except Exception:  # noqa: BLE001
+                pass
             raise
         except Exception as exc:
             try:

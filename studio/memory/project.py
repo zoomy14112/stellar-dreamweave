@@ -79,10 +79,12 @@ class Project:
             (root / child).mkdir(parents=True, exist_ok=True)
 
         params_dict = params.to_dict() if hasattr(params, "to_dict") else dict(params or {})
+        explicit_title = str(title or "").strip()
         data: dict[str, Any] = {
             "schema_version": 1,
             "id": project_id,
-            "title": title or "未命名",
+            "title": explicit_title or "未命名",
+            "title_source": "user" if explicit_title else "auto",
             "mode": mode,
             "status": "created",
             "created_at": now_iso(),
@@ -177,7 +179,9 @@ class Project:
         self.data["status"] = status
         self.save()
 
-    def set_title(self, title: str) -> None:
+    def set_title(self, title: str, *, source: str | None = None) -> None:
+        if source:
+            self.data["title_source"] = str(source)
         self.data["title"] = str(title or "未命名")
         self.save()
 
@@ -295,7 +299,9 @@ class Project:
         self.write_json("outline.json", bible.outline)
         self.set_artifact("bible", "bible/bible.json")
         self.set_artifact("outline", "outline.json")
-        self.set_title(bible.title)
+        # 用户显式设置的项目名优先；只有自动命名时才用圣经标题覆盖。
+        if self.data.get("title_source", "auto") != "user":
+            self.set_title(bible.title, source="auto")
 
     def load_bible(self) -> Bible:
         value = self.read_json("bible/bible.json")
@@ -336,7 +342,12 @@ class Project:
         )
 
     def assemble_manuscript(self, bible: Bible, chapters: list[tuple[ChapterPlan, ChapterDraft]]) -> Path:
-        parts = [f"# {bible.title}", ""]
+        manuscript_title = (
+            str(self.data.get("title") or "").strip()
+            if self.data.get("title_source") == "user"
+            else bible.title
+        )
+        parts = [f"# {manuscript_title or bible.title}", ""]
         for index, (plan, draft) in enumerate(chapters, 1):
             parts.append(f"## 第{index}章 {plan.title}".strip())
             parts.append("")

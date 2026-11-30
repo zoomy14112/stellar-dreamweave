@@ -27,6 +27,13 @@ _NAME_BEFORE = re.compile(
 _NAME_AFTER = re.compile(
     r"[”\"]\s*([\u4e00-\u9fff]{2,4})\s*(?:[" + SPEECH_VERBS + r"]{1,3})"
 )
+VN_ADAPTATION_RULES = (
+    "视觉小说改编硬约束：不改变情节、事件顺序、人物关系、动机与结局；"
+    "每一条展示文本只能是 narration 或 dialogue；动作/表情/站位放进字段，"
+    "不要写进 text；不新增原文没有的台词；speaker 必须是圣经中真实人物 ID；"
+    "长段落按语义拆分，不把多条独立台词塞进同一个 text。"
+)
+
 _STOP_NAMES = {
     "他们", "她们", "我们", "你们", "自己", "有人", "众人", "声音", "门外",
     "掌柜", "男人", "女人", "少年", "少女", "老人", "对方", "两人", "一人",
@@ -228,11 +235,17 @@ class DirectorAgent:
     def _character_for(self, paragraph: str, previous: str = "") -> str:
         candidates = []
         for cid, card in self.characters.items():
-            name = str(card.get("name") or "")
-            if name and name in paragraph:
-                candidates.append((paragraph.find(name), cid))
-            elif name and name in previous:
-                candidates.append((previous.find(name), cid))
+            names = [str(card.get("name") or "")]
+            aliases = card.get("aliases")
+            if isinstance(aliases, list):
+                names.extend(str(alias) for alias in aliases)
+            for name in [item.strip() for item in names if item.strip()]:
+                if name in paragraph:
+                    candidates.append((paragraph.find(name), cid))
+                    break
+                if name in previous:
+                    candidates.append((previous.find(name), cid))
+                    break
         if candidates:
             return sorted(candidates)[0][1]
         return ""
@@ -274,7 +287,8 @@ class DirectorAgent:
         try:
             result = self.agent.run(
                 f"把场景 {scene_id} 改写成视觉小说台词：输出 scene_id、beats、dialogue（speaker 用人物 ID）、"
-                "staging（地点/时间/光线）与 character_memory_updates。不要新增改变主线的情节。",
+                "staging（地点/时间/光线）与 character_memory_updates。不要新增改变主线的情节。"
+                + VN_ADAPTATION_RULES,
                 context_blocks=blocks,
                 task_id=f"direct:{scene_id}",
                 output_mode="json",
@@ -314,8 +328,8 @@ class DirectorAgent:
         tier: str = "standard",
     ) -> dict[str, Any]:
         tier = str(tier or "standard").lower()
-        max_scenes = {"preview": 3, "standard": 8, "full": 40}.get(tier, 8)
-        scene_chunks = _split_scenes(manuscript, max_scenes=max_scenes)
+        # 档位只控制作画/配音规模，不截断剧本；否则玩家会在原文中途看到“故事读完了”。
+        scene_chunks = _split_scenes(manuscript, max_scenes=10000)
         if not self.characters:
             self.characters = extract_characters(manuscript)
         characters: dict[str, Any] = {}
@@ -361,6 +375,8 @@ class DirectorAgent:
                 "title": title or self.bible.title or "未命名视觉小说",
                 "author": "星辰织影",
                 "style": str(self.bible.style.get("label") or ""),
+                "source_chars": len(str(manuscript or "")),
+                "scenes_total": len(scenes),
             },
             "characters": characters,
             "scenes": scenes,

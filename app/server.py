@@ -59,10 +59,11 @@ from studio.agents.roles import SupervisorAgent
 from studio.contracts import ChapterDraft, ChapterPlan
 from studio.llm.backend import LiveBackend, MockBackend
 from studio.logging import AgentLogger
+from studio.memory.clarification import build_submission, load_clarification
 from studio.memory.project import Project, ProjectError
 from studio.skills_loader import SkillError, load_all_skills
 from studio.tools.art import ArtService
-from studio.vn.builder import export_zip
+from studio.vn.builder import build_vn, export_zip
 
 LOGGER = logging.getLogger("stellar.server")
 
@@ -310,14 +311,17 @@ class AppHandler(BaseHTTPRequestHandler):
             self.wfile.write(f"{len(data):X}\r\n".encode("ascii") + data + b"\r\n")
             self.wfile.flush()
 
-        def send_event(event: dict[str, Any]) -> None:
-            chunk("data: " + json.dumps(event, ensure_ascii=False) + "\n\n")
+        def send_event(event: dict[str, Any], *, replay: bool = False) -> None:
+            payload = dict(event)
+            if replay:
+                payload["replay"] = True
+            chunk("data: " + json.dumps(payload, ensure_ascii=False) + "\n\n")
 
         terminal = {"done", "error", "cancelled"}
         try:
             history = project.load_events(120)
             for event in history:
-                send_event(event)
+                send_event(event, replay=True)
             if any(event.get("type") in terminal for event in history) and not jobs.running(project_id):
                 return
             deadline = time.monotonic() + 60 * 30
@@ -359,13 +363,18 @@ class AppHandler(BaseHTTPRequestHandler):
             options.update(
                 {
                     key: body.get(key)
-                    for key in ("direction", "tier", "voice", "director_llm", "clarification_answers", "assume_defaults", "params", "accept_warnings")
+                    for key in ("direction", "tier", "voice", "director_llm", "assume_defaults", "params", "accept_warnings")
                     if key in body
                 }
             )
-            started = bool(body.get("start", True)) and start_job(
+            should_start = bool(body.get("start", True))
+            if should_start:
+                project.set_status("running")
+            started = should_start and start_job(
                 self.settings, self.mock, str(project.data["id"]), kind, options, self.server.jobs
             )
+            if not started and should_start:
+                project.set_status("created")
             self._send_json(
                 201,
                 {
@@ -414,20 +423,45 @@ class AppHandler(BaseHTTPRequestHandler):
         if action in {"start", "resume"}:
             kind = str(body.get("kind") or project.data.get("mode") or "wish")
             options = dict(project.data.get("options") or {})
+            # 避免旧轮次的答案或提交快照从 options 里泄漏到新一轮。
+            options.pop("clarification_submission", None)
+            options.pop("clarification_answers", None)
             options.update(
                 {
                     key: body.get(key)
-                    for key in ("direction", "tier", "voice", "director_llm", "clarification_answers", "assume_defaults", "params", "accept_warnings")
+                    for key in ("direction", "tier", "voice", "director_llm", "assume_defaults", "params", "accept_warnings")
                     if key in body
                 }
             )
-            if body.get("clarification_answers"):
+            answers = body.get("clarification_answers")
+            if answers is not None and not isinstance(answers, dict):
+                raise ApiError("BAD_ANSWERS", "clarification_answers 必须是对象", status=400)
+            if answers:
+                submission = build_submission(load_clarification(project), answers)
+                if not submission["questions"]:
+                    raise ApiError(
+                        "NO_CLARIFICATION", "当前没有可提交的澄清问题", status=400
+                    )
+                options["clarification_submission"] = submission
                 project.record_decision(
                     "clarification_submitted",
-                    {"answers": body["clarification_answers"]},
+                    {
+                        "round": submission["round"],
+                        "questions": submission["questions"],
+                        "answers": submission["answers"],
+                    },
                 )
+            elif str(project.data.get("status") or "") == "needs_clarification":
+                raise ApiError(
+                    "CLARIFICATION_REQUIRED",
+                    "请先在澄清卡中回答当前问题",
+                    status=400,
+                )
+            previous_status = str(project.data.get("status") or "created")
+            project.set_status("running")
             started = start_job(self.settings, self.mock, project_id, kind, options, self.server.jobs)
             if not started:
+                project.set_status(previous_status)
                 raise ApiError("JOB_RUNNING", "该项目已有任务在运行", status=409)
             self._send_json(200, {"ok": True, "data": {"started": True, "kind": kind}})
             return
@@ -435,13 +469,31 @@ class AppHandler(BaseHTTPRequestHandler):
             answers = body.get("answers") or body.get("clarification_answers") or {}
             if not isinstance(answers, dict):
                 raise ApiError("BAD_ANSWERS", "answers 必须是对象", status=400)
-            project.record_decision("clarification_submitted", {"answers": answers})
+            clarification = load_clarification(project)
+            if not clarification.get("questions"):
+                raise ApiError(
+                    "NO_CLARIFICATION", "当前没有待回答的澄清问题", status=400
+                )
+            submission = build_submission(clarification, answers)
+            project.record_decision(
+                "clarification_submitted",
+                {
+                    "round": submission["round"],
+                    "questions": submission["questions"],
+                    "answers": submission["answers"],
+                },
+            )
             options = dict(project.data.get("options") or {})
-            options["clarification_answers"] = answers
+            options.pop("clarification_answers", None)
+            options["clarification_submission"] = submission
+            previous_status = str(project.data.get("status") or "needs_clarification")
+            project.set_status("running")
             started = start_job(
                 self.settings, self.mock, project_id, str(project.data.get("mode") or "wish"),
                 options, self.server.jobs,
             )
+            if not started:
+                project.set_status(previous_status)
             self._send_json(200, {"ok": True, "data": {"started": started}})
             return
         if action == "cancel":
@@ -475,13 +527,22 @@ class AppHandler(BaseHTTPRequestHandler):
                 bible = None
             service = ArtService(self.settings, mock=self.mock)
             result = service.regenerate(project, script, bible, asset_id)
+            # 单资产重绘后同步刷新 vn/ 资源副本，确保播放器立即看到新图。
+            if project.path("vn/index.html").is_file():
+                try:
+                    build_vn(project, script)
+                except Exception:  # noqa: BLE001 - 重绘成功但重建失败时仍返回资产结果
+                    pass
             self._send_json(200, {"ok": True, "data": result})
             return
         if action == "vn" and len(parts) >= 5 and parts[4] == "build":
             options = dict(project.data.get("options") or {})
             options.update({key: body.get(key) for key in ("tier", "voice", "director_llm") if key in body})
+            previous_status = str(project.data.get("status") or "done")
+            project.set_status("running")
             started = start_job(self.settings, self.mock, project_id, "vn_build", options, self.server.jobs)
             if not started:
+                project.set_status(previous_status)
                 raise ApiError("JOB_RUNNING", "该项目已有任务在运行", status=409)
             self._send_json(200, {"ok": True, "data": {"started": True}})
             return

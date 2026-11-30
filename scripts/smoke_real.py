@@ -212,7 +212,10 @@ def run_vn(settings: Settings, args: argparse.Namespace) -> dict:
         mock=False,
         tier=args.tier,
         voice_mode=args.voice,
-        art_mock=False if settings.public().get("image", {}).get("configured") else True,
+        art_mock=False if any(
+            settings.public().get("image", {}).get(key)
+            for key in ("configured", "gpt_configured", "ark_configured")
+        ) else True,
         voice_mock=False if settings.voice_api_key else True,
         tools=build_registry(settings) if not args.no_search else None,
         secrets=(settings.main_api_key,),

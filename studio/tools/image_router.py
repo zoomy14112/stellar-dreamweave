@@ -176,7 +176,16 @@ def build_image_router(settings: Any) -> ImageRouter:
 
     if primary_name not in {"gpt", "ark"}:
         raise ImageError("CONFIG_ERROR", f"IMAGE_PROVIDER 只能是 gpt/ark，当前 {primary_name}")
-    primary = get_provider(primary_name)
+    try:
+        primary = get_provider(primary_name)
+    except ImageError:
+        # 主用 provider 配置缺失时，如果备用可用，直接把备用提为主用；
+        # 避免“Ark 主用但 Key 未填”导致整个生图链路不可用。
+        if fallback_name in {"gpt", "ark"} and fallback_name != primary_name:
+            primary = get_provider(fallback_name)
+            primary_name, fallback_name = fallback_name, "none"
+        else:
+            raise
 
     fallback = None
     if str(getattr(settings, "image_fallback_policy", "availability")).lower() == "none":

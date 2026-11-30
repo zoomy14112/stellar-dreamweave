@@ -38,6 +38,9 @@ class VNPipelineTests(unittest.TestCase):
             self.assertTrue(project.path("vn/script.json").is_file())
             self.assertTrue(project.path("vn/assets_manifest.json").is_file())
             self.assertTrue(project.path("vn/voice_manifest.json").is_file())
+            self.assertTrue(project.path("review/vn_script.json").is_file())
+            build = json.loads(project.path("vn/build.json").read_text(encoding="utf-8"))
+            self.assertEqual(build["supervisor"]["verdict"], "pass")
             index = project.path("vn/index.html").read_text(encoding="utf-8")
             self.assertNotIn("fetch(", index)
             self.assertNotIn("http://", index)
@@ -47,6 +50,7 @@ class VNPipelineTests(unittest.TestCase):
             quality = project.read_json("quality.json", {})
             self.assertIn("vn", quality)
             self.assertIn("scenes", quality["vn"]["stats"])
+            self.assertEqual(quality["vn"]["supervisor"]["verdict"], "pass")
             self.assertGreaterEqual(len(result.voice.get("items", [])), 1)
 
 

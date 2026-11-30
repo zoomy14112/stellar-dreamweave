@@ -40,10 +40,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--pov", default="third")
     parser.add_argument("--tense", default="past")
     parser.add_argument("--no-search", action="store_true")
-    parser.add_argument("--max-revisions", type=int, default=1)
+    parser.add_argument("--max-revisions", type=int, default=2)
     parser.add_argument("--profile", default="default")
     parser.add_argument("--live", action="store_true", help="真实模型（默认 Mock）")
-    parser.add_argument("--accept-warnings", action="store_true", help="非阻断审查问题继续")
+    parser.add_argument("--accept-warnings", action="store_true", default=True, help="非阻断审查问题继续（默认）")
+    parser.add_argument("--strict", action="store_true", help="审查有非阻断问题也中止")
     parser.add_argument("--base-root", type=Path)
     parser.add_argument("--quiet", action="store_true")
     return parser
@@ -121,7 +122,7 @@ def main(argv: list[str] | None = None) -> int:
             params=params,
             direction=args.direction,
             max_revision_rounds=max(1, args.max_revisions),
-            accept_warnings=args.accept_warnings,
+            accept_warnings=args.accept_warnings and not args.strict,
             on_event=on_event,
             secrets=secrets,
         )
