@@ -25,7 +25,22 @@
           }
         },
         "factions": {"type": "array", "items": {"type": "object"}},
-        "glossary": {"type": "array", "items": {"type": "object"}}
+        "glossary": {"type": "array", "items": {"type": "object"}},
+        "locations": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "name"],
+            "properties": {
+              "id": {"type": "string"},
+              "name": {"type": "string"},
+              "aliases": {"type": "array", "items": {"type": "string"}},
+              "description": {"type": "string"},
+              "time": {"type": "string"},
+              "lighting": {"type": "string"}
+            }
+          }
+        }
       }
     },
     "characters": {

@@ -73,6 +73,25 @@ class VNBuilderTests(unittest.TestCase):
         self.assertEqual(len(manifest["missing"]), 4)
         self.assertTrue(self.project.path("vn/assets/backgrounds/S01.png").is_file())
 
+    def test_missing_character_sprite_uses_convention_fallback(self) -> None:
+        script = json.loads(json.dumps(SCRIPT))
+        del script["characters"]["CH-002"]["sprite"]
+        build_vn(self.project, script)
+        manifest = json.loads(
+            self.project.path("vn/assets.json").read_text(encoding="utf-8")
+        )
+        paths = {item["path"] for item in manifest["resources"]}
+        self.assertIn("characters/CH-002.png", paths)
+        self.assertTrue(self.project.path("vn/assets/characters/CH-002.png").is_file())
+
+    def test_player_auto_shows_dialogue_and_thought_portraits(self) -> None:
+        build_vn(self.project, SCRIPT)
+        text = self.project.path("vn/index.html").read_text(encoding="utf-8")
+        self.assertIn("showCharacter(step.speaker", text)
+        self.assertIn('step.mode === "thought"', text)
+        self.assertIn("is-thought", text)
+        self.assertIn("spritePosition", text)
+
     def test_verify_and_single_file(self) -> None:
         build_vn(self.project, SCRIPT, single_file=True)
         verify = verify_bundle(self.project)

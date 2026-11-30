@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from typing import Any, Iterable
+from typing import Any, Iterable, Mapping
 
 from studio.agents.base import AgentError, SubAgent
 from studio.contracts import Bible, ChapterDraft, ChapterPlan, Review
@@ -43,6 +43,21 @@ def format_bible(bible: Bible, *, include_outline: bool = True) -> str:
                 else ""
             )
         )
+    locations = bible.world.get("locations") if isinstance(bible.world, dict) else None
+    if isinstance(locations, list) and locations:
+        lines.extend(["", "## 场景地点"])
+        for item in locations:
+            if not isinstance(item, Mapping):
+                continue
+            aliases = "、".join(_as_list(item.get("aliases")))
+            bits = [
+                f"- {item.get('id', '')} {item.get('name', '')}",
+                f"别名 {aliases or '无'}",
+            ]
+            for key, label in (("time", "时间"), ("lighting", "光线"), ("description", "描述")):
+                if str(item.get(key) or "").strip():
+                    bits.append(f"{label} {item[key]}")
+            lines.append("：".join([bits[0], "；".join(bits[1:])]))
     lines.extend(["", "## 人物"])
     for character in bible.characters:
         personality = character.get("personality")
@@ -182,6 +197,9 @@ class PreprocessorAgent:
             "- appearance 必须是具体可见特征（hair/eyes/outfit/build/age 等），不要只写气质；\n"
             "- 原文没有明确描写时，请给出与时代/身份/气质一致、可跨图复用的具体设计，不要写「原文未描写」「未知」；\n"
             "- speech 要写句长、用词、语气词、回避方式；关系写到具体对象；\n"
+            "- 视觉小说模式：在 world.locations 列出可复用地点（id/name/aliases/description），"
+            "同一地点的别名必须合并；每个地点只对应一个背景概念，供导演与作画复用，"
+            "不要为每个场景或情绪拆出新的地点。\n"
             "- 视觉小说模式还要列出场景/地点与人物出场关系，供导演分镜。"
         )
         result = self.agent.run(
@@ -486,9 +504,17 @@ class SupervisorAgent:
         return self._review(
             artifact_id="vn_script",
             task=(
-                "审查视觉小说改编脚本：人物名/说话人是否与圣经 ID 对应；关键场景与关键台词是否覆盖；"
-                "是否新增了改变主线的情节；是否有 HTML/外链/资源缺失；台词是否符合人物说话方式。"
-                "每条问题必须引用脚本片段或人物 ID；通过即视为批准改编。"
+                "审查视觉小说改编脚本："
+                "1) 与原文保真：事件顺序、人物关系、动机与结局未被改变，关键场景与关键台词覆盖；"
+                "允许为演出拆分节奏、补调度与旁白，但不得新增改变主线的信息。"
+                "2) 展示文本只能有 narration/dialogue；dialogue 的 speaker 必须对应圣经人物 ID；"
+                "标记为心声的心理描写必须是 narration + mode=thought + 有效 speaker，且立绘给对应人物，不能给错人；无法绑定人物的内心描写应降级为普通旁白。"
+                "3) 每条 dialogue 与 thought 必须有对应人物立绘提示（show 或播放器自动立绘，position 合法），"
+                "不能出现说话/思考却没有立绘、或立绘与说话人不一致。"
+                "4) 背景复用：staging.location 相同必须使用同一个 background 资源；"
+                "不得为每个场景、每个 beat 或每种情绪生成背景差分；只有地点变化才换背景，时间/天气变化默认复用同一背景。"
+                "5) 台词是否符合人物说话方式；是否有 HTML/外链/资源缺失。"
+                "每条问题必须引用脚本片段、人物 ID 或场景 ID；通过即视为批准改编。"
             ),
             blocks=blocks,
             task_id="vn_script_review",

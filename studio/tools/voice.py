@@ -98,9 +98,13 @@ class VoiceService:
 
         for scene, index, step in _steps(script):
             is_dialogue = step.get("type") == "dialogue"
+            is_thought = (
+                step.get("type") == "narration"
+                and str(step.get("mode") or "") == "thought"
+            )
             if mode == "key" and not is_dialogue:
                 continue
-            speaker = str(step.get("speaker") or "") if is_dialogue else ""
+            speaker = str(step.get("speaker") or "") if (is_dialogue or is_thought) else ""
             voice = cast_map.get(speaker) or cast.get("narration") or {}
             text = clean_speech(str(step.get("text") or ""))
             if not text:

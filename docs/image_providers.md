@@ -341,7 +341,7 @@ ARK_BACKGROUND=auto
   - GPT 503 → 方舟 200、方舟 503 → GPT 200、两者失败 → 占位、内容 400 不回退、`policy=none`、占位关闭抛错、router 构建；
   - 通过 `build_image_router` 的真实 HTTP 接线：GPT 404 → 方舟 200、方舟 404 → GPT 200。
 - `tests/unit/test_env.py` 新增 4 项：方舟主用/回退配置、缺 Ark Key 报告、非法枚举拒绝、`policy=none` 时不再要求备用 Key。
-- 全量：`python tests/run_all.py` → **197 项通过，0 失败**。
+- 全量：`python tests/run_all.py` → **210 项通过，0 失败**。
 
 ### 12.3 真实调用
 

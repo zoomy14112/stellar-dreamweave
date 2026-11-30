@@ -70,6 +70,18 @@ class SchemaTests(unittest.TestCase):
         errors = validate_schema({"world": {"rules": []}}, schema)
         self.assertTrue(any("$.world.rules" in error for error in errors))
 
+    def test_union_type_with_object_required(self) -> None:
+        schema = {
+            "type": "array",
+            "items": {
+                "type": ["string", "object"],
+                "required": ["text"],
+                "properties": {"text": {"type": "string"}},
+            },
+        }
+        self.assertEqual(validate_schema(["旁白", {"text": "心声"}], schema), [])
+        self.assertTrue(validate_schema([{"nope": 1}], schema))
+
     def test_optional_properties_ignored_when_absent(self) -> None:
         schema = {
             "type": "object",

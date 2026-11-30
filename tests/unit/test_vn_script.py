@@ -75,6 +75,45 @@ class VNScriptTests(unittest.TestCase):
         self.assertTrue(any("title" in error for error in errors))
         self.assertTrue(any("scenes" in error for error in errors))
 
+    def test_thought_narration_with_portrait(self) -> None:
+        value = _script()
+        value["scenes"][0]["steps"].insert(
+            1,
+            {
+                "type": "narration",
+                "mode": "thought",
+                "speaker": "CH-001",
+                "position": "left",
+                "text": "她认出我了。",
+            },
+        )
+        self.assertEqual(validate_script(value), [])
+
+    def test_bad_thought_speaker_mode_and_position(self) -> None:
+        value = _script()
+        value["scenes"][0]["steps"].insert(
+            1,
+            {
+                "type": "narration",
+                "mode": "dream",
+                "speaker": "CH-999",
+                "position": "top",
+                "text": "测试",
+            },
+        )
+        errors = validate_script(value)
+        self.assertTrue(any("旁白人物不存在" in error for error in errors))
+        self.assertTrue(any("mode" in error for error in errors))
+        self.assertTrue(any("position" in error for error in errors))
+
+    def test_thought_without_speaker_is_rejected(self) -> None:
+        value = _script()
+        value["scenes"][0]["steps"].insert(
+            1, {"type": "narration", "mode": "thought", "text": "她认出我了。"}
+        )
+        errors = validate_script(value)
+        self.assertTrue(any("心声缺少 speaker" in error for error in errors))
+
     def test_make_step_and_html_escaping(self) -> None:
         self.assertEqual(make_step("narration", text="x")["type"], "narration")
         with self.assertRaises(VNError):

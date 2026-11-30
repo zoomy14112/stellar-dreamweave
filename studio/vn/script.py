@@ -26,6 +26,8 @@ STEP_TYPES = {
     "bgm",
     "sfx",
 }
+POSITIONS = {"left", "center", "right"}
+NARRATION_MODES = {"normal", "thought"}
 ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,80}$")
 
 
@@ -124,16 +126,28 @@ def validate_script(script: Any) -> list[str]:
                 text = _text(step.get("text"), limit=8000)
                 if not text:
                     errors.append(f"{prefix} 文本不能为空")
+                position = _text(step.get("position"))
+                if position and position not in POSITIONS:
+                    errors.append(f"{prefix} position 只能是 left/center/right")
                 if kind == "dialogue":
                     speaker = _text(step.get("speaker"))
                     if speaker not in char_ids:
                         errors.append(f"{prefix} 说话人不存在：{speaker!r}")
+                else:
+                    speaker = _text(step.get("speaker"))
+                    if speaker and speaker not in char_ids:
+                        errors.append(f"{prefix} 旁白人物不存在：{speaker!r}")
+                    mode = _text(step.get("mode"))
+                    if mode and mode not in NARRATION_MODES:
+                        errors.append(f"{prefix} mode 只能是 normal/thought")
+                    if mode == "thought" and not speaker:
+                        errors.append(f"{prefix} 心声缺少 speaker，无法显示对应人物立绘")
             elif kind == "show":
                 cid = _text(step.get("character"))
                 if cid not in char_ids:
                     errors.append(f"{prefix} 人物不存在：{cid!r}")
                 position = _text(step.get("position") or "center")
-                if position not in {"left", "center", "right"}:
+                if position not in POSITIONS:
                     errors.append(f"{prefix} position 只能是 left/center/right")
             elif kind == "hide":
                 cid = _text(step.get("character"))
@@ -202,12 +216,24 @@ def script_stats(script: Mapping[str, Any]) -> dict[str, Any]:
     steps = [step for scene in scenes for step in scene.get("steps", []) if isinstance(step, dict)]
     dialogue = [step for step in steps if step.get("type") == "dialogue"]
     narration = [step for step in steps if step.get("type") == "narration"]
+    thoughts = [
+        step
+        for step in narration
+        if str(step.get("mode") or "") == "thought"
+    ]
+    backgrounds = {
+        str(scene.get("background"))
+        for scene in scenes
+        if isinstance(scene, Mapping) and scene.get("background")
+    }
     chars = sum(len(str(step.get("text") or "")) for step in dialogue + narration)
     return {
         "scenes": len(scenes),
         "steps": len(steps),
         "dialogue": len(dialogue),
         "narration": len(narration),
+        "thoughts": len(thoughts),
+        "backgrounds": len(backgrounds),
         "characters": len(script.get("characters") or {}),
         "text_chars": chars,
     }

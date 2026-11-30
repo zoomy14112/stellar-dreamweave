@@ -27,6 +27,13 @@ def _clean(value: Any, limit: int = 1600) -> str:
     return " ".join(str(value or "").split())[:limit]
 
 
+def _asset_fields(asset: Mapping[str, Any]) -> dict[str, Any]:
+    fields = {key: asset[key] for key in ("id", "kind", "prompt", "size") if key in asset}
+    if asset.get("location"):
+        fields["location"] = asset["location"]
+    return fields
+
+
 def _style_suffix(bible: Any) -> str:
     style = getattr(bible, "style", {}) or {}
     bits = [
@@ -75,6 +82,7 @@ def collect_assets(script: Mapping[str, Any], bible: Any, *, tier: str = "standa
                 "id": background,
                 "kind": "background",
                 "scene_id": scene.get("id"),
+                "location": location,
                 # 背景只生成空镜，人物由立绘单独生成，绝不把角色画进背景。
                 "prompt": _clean(
                     f"视觉小说空场景背景，{scene.get('title') or ''}{location_text}。"
@@ -207,7 +215,7 @@ class ArtService:
                 self._write_placeholder(project, relative)
                 manifest.append(
                     {
-                        **{key: asset[key] for key in ("id", "kind", "prompt", "size")},
+                        **_asset_fields(asset),
                         "prompt_hash": digest,
                         "provider": "mock-placeholder",
                         "status": "placeholder",
@@ -233,7 +241,7 @@ class ArtService:
                     project.write_bytes(f"assets/{relative}", image_data)
                     manifest.append(
                         {
-                            **{key: asset[key] for key in ("id", "kind", "prompt", "size")},
+                            **_asset_fields(asset),
                             "prompt_hash": digest,
                             "provider": result.provider,
                             "model": result.model,
@@ -256,7 +264,7 @@ class ArtService:
                     self._write_placeholder(project, relative)
                     manifest.append(
                         {
-                            **{key: asset[key] for key in ("id", "kind", "prompt", "size")},
+                            **_asset_fields(asset),
                             "prompt_hash": digest,
                             "provider": exc.provider,
                             "status": "placeholder",
@@ -304,7 +312,7 @@ class ArtService:
         relative = str(asset["id"])
         digest = prompt_hash(str(asset.get("prompt") or ""))
         record: dict[str, Any] = {
-            **{key: asset[key] for key in ("id", "kind", "prompt", "size")},
+            **_asset_fields(asset),
             "prompt_hash": digest,
             "file": f"assets/{relative}",
         }

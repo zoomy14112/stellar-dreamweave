@@ -42,6 +42,36 @@ SCRIPT = {
     ],
 }
 
+SHARED_SCRIPT = {
+    "schema_version": 1,
+    "meta": {"title": "测试", "author": "星辰织影"},
+    "characters": {"CH-001": {"name": "沈砚"}, "CH-002": {"name": "阿棠"}},
+    "scenes": [
+        {
+            "id": "S01",
+            "background": "backgrounds/bg_inn.png",
+            "staging": {"location": "客栈大堂"},
+            "steps": [
+                {"type": "narration", "text": "雨声。"},
+                {"type": "narration", "mode": "thought", "speaker": "CH-001", "text": "她认出我了。"},
+                {"type": "show", "character": "CH-001", "position": "left"},
+                {"type": "dialogue", "speaker": "CH-001", "text": "谁？", "position": "left"},
+                {"type": "end"},
+            ],
+        },
+        {
+            "id": "S02",
+            "background": "backgrounds/bg_inn.png",
+            "staging": {"location": "客栈大堂"},
+            "steps": [
+                {"type": "show", "character": "CH-002", "position": "right"},
+                {"type": "dialogue", "speaker": "CH-002", "text": "客官醒了。", "position": "right"},
+                {"type": "end"},
+            ],
+        },
+    ],
+}
+
 
 class ArtTests(unittest.TestCase):
     def test_collect_assets_dedup(self) -> None:
@@ -53,6 +83,15 @@ class ArtTests(unittest.TestCase):
         self.assertIn("不要其他人物", assets[1]["prompt"])
         self.assertIn("纯色浅灰背景", assets[1]["prompt"])
         self.assertEqual(assets[1]["background"], "opaque")
+
+    def test_shared_location_reuses_one_background(self) -> None:
+        assets = collect_assets(SHARED_SCRIPT, BIBLE, tier="preview")
+        backgrounds = [item for item in assets if item["kind"] == "background"]
+        self.assertEqual(len(backgrounds), 1)
+        self.assertEqual(backgrounds[0]["location"], "客栈大堂")
+        self.assertEqual(
+            len({scene["background"] for scene in SHARED_SCRIPT["scenes"]}), 1
+        )
 
     def test_mock_art_writes_placeholders(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -96,6 +135,20 @@ class VoiceTests(unittest.TestCase):
             self.assertEqual(len(manifest["items"]), 1)
             self.assertEqual(manifest["items"][0]["status"], "mock")
             self.assertTrue(project.path("vn/voice_cast.json").is_file())
+
+    def test_full_mode_thought_uses_speaker_voice(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Project.create(
+                mode="vn", brief="x", params=ProjectParams(), base_root=Path(tmp) / "projects"
+            )
+            manifest = VoiceService(mock=True).generate(
+                project, SHARED_SCRIPT, BIBLE, mode="full"
+            )
+            items = {item["text"]: item for item in manifest["items"]}
+            self.assertEqual(items["她认出我了。"]["speaker"], "CH-001")
+            self.assertEqual(items["她认出我了。"]["voice_id"], "alex")
+            self.assertEqual(items["雨声。"]["speaker"], "")
+            self.assertEqual(items["雨声。"]["voice_id"], "claire")
 
 
 if __name__ == "__main__":

@@ -123,7 +123,9 @@ class VNMode:
             "这是一篇用户提供的完整小说，请为视觉小说改编做人物与场景分析；"
             "不要改写小说，不要续写。输出圣经 JSON：人物卡（id/name/role/appearance/"
             "personality/speech/relationships/knowledge_boundary/voice）、世界观、风格卡、"
-            "章节/场景清单。人物说话方式必须能从原文得到依据。\n\n"
+            "章节/场景清单，并在 world.locations 里列出可复用地点（id/name/aliases/description）；"
+            "同一地点的别名必须合并，每个地点只对应一个背景概念。"
+            "人物说话方式必须能从原文得到依据。\n\n"
             f"【完整小说】\n{text}"
         )
         bible = agent.run(
@@ -316,12 +318,13 @@ class VNMode:
         if self.project.path("quality.md").is_file():
             quality_markdown = self.project.read_text("quality.md")
         else:
+            stats = script_stats(script)
             quality_markdown = (
                 f"# 视觉小说构建报告 · {quality.get('title', '')}\n\n"
                 f"- 项目：`{self.project.data.get('id')}`\n"
                 f"- 输入：完整小说全文（{len(text)} 字）\n"
-                f"- 场景：{script_stats(script)['scenes']}\n"
-                f"- 台词：{script_stats(script)['dialogue']}\n"
+                f"- 场景：{stats['scenes']}；背景：{stats['backgrounds']} 张（同地点复用）\n"
+                f"- 台词：{stats['dialogue']}；心声：{stats['thoughts']}\n"
                 f"- 资产：{art['count']}（占位 {len([item for item in build.get('resources', []) if item.get('status') != 'ok'])}）\n"
                 f"- 配音：{len(voice.get('items', []))} 句（缺音 {len(voice.get('missing', []))}）\n"
                 f"- 脚本监督：{vn_review.verdict if vn_review is not None else '未完成'}"

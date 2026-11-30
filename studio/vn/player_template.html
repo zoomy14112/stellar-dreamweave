@@ -121,6 +121,7 @@
     word-break: break-word;
   }
   #line.is-narration { color: #e9e2d4; font-style: italic; }
+  #line.is-thought { color: #d9c9a8; font-style: italic; }
   #hint {
     position: absolute;
     right: 18px;
@@ -356,11 +357,28 @@ window.__STORY__ = __STORY_JSON__;
   function showCharacter(character, position, sprite) {
     var info = characters[character] || {};
     var img = spriteElement(character, position);
-    img.dataset.position = position || "center";
+    var previous = state.sprites[character] || {};
+    img.dataset.position = position || img.dataset.position || "center";
     img.style.display = "";
-    img.src = assetUrl(sprite || info.sprite || "");
-    state.sprites[character] = { position: position || "center", sprite: sprite || info.sprite || "" };
+    var chosenSprite = sprite || previous.sprite || info.sprite || ("characters/" + character + ".png");
+    var nextSrc = assetUrl(chosenSprite);
+    if (nextSrc && img.dataset.src !== nextSrc) {
+      img.dataset.src = nextSrc;
+      img.src = nextSrc;
+    }
+    state.sprites[character] = {
+      position: img.dataset.position,
+      sprite: chosenSprite
+    };
     updateDim();
+  }
+
+  function spritePosition(character, requested) {
+    if (requested === "left" || requested === "center" || requested === "right") {
+      return requested;
+    }
+    var img = document.querySelector('.sprite[data-character="' + cssEscape(character) + '"]');
+    return (img && img.dataset.position) || "center";
   }
 
   function hideCharacter(character) {
@@ -382,11 +400,12 @@ window.__STORY__ = __STORY_JSON__;
     });
   }
 
-  function setText(speaker, text, narration) {
+  function setText(speaker, text, narration, thought) {
     $("speaker").textContent = speaker || "";
     $("speaker").style.display = speaker ? "inline-block" : "none";
     var line = $("line");
-    line.classList.toggle("is-narration", Boolean(narration));
+    line.classList.toggle("is-narration", Boolean(narration) && !thought);
+    line.classList.toggle("is-thought", Boolean(thought));
     fullText = String(text || "");
     line.textContent = "";
     state.typing = true;
@@ -447,7 +466,7 @@ window.__STORY__ = __STORY_JSON__;
     if (!step || typeof step !== "object") return false;
     var type = step.type;
     if (type === "background") { setBackground(step.asset); return false; }
-    if (type === "show") { showCharacter(step.character, step.position, step.sprite); return false; }
+    if (type === "show") { showCharacter(step.character, step.position || "center", step.sprite); return false; }
     if (type === "hide") { hideCharacter(step.character); return false; }
     if (type === "wait") {
       window.setTimeout(function () { advance(); }, Math.max(0, Math.min(10000, Number(step.ms) || 500)));
@@ -458,19 +477,31 @@ window.__STORY__ = __STORY_JSON__;
     if (type === "choice") { renderChoices(step); return true; }
     if (type === "end") { showEnd(); return true; }
     if (type === "narration") {
-      state.speaking = "";
-      updateDim();
-      pushBacklog("", step.text);
-      setText("", step.text, true);
+      var thought = step.mode === "thought";
+      if (step.speaker && characters[step.speaker]) {
+        var focus = characters[step.speaker] || {};
+        showCharacter(step.speaker, spritePosition(step.speaker, step.position), step.sprite);
+        state.speaking = step.speaker;
+        updateDim();
+        var thoughtLabel = thought ? ((focus.name || step.speaker) + " · 心声") : "";
+        pushBacklog(thought ? ((focus.name || step.speaker) + "（心声）") : "", step.text);
+        setText(thoughtLabel, step.text, true, thought);
+      } else {
+        state.speaking = "";
+        updateDim();
+        pushBacklog("", step.text);
+        setText("", step.text, true, thought);
+      }
       playAudio(step.audio);
       return false;
     }
     if (type === "dialogue") {
       var info = characters[step.speaker] || {};
+      showCharacter(step.speaker, spritePosition(step.speaker, step.position), step.sprite);
       state.speaking = step.speaker;
       updateDim();
       pushBacklog(info.name || step.speaker, step.text);
-      setText(info.name || step.speaker, step.text, false);
+      setText(info.name || step.speaker, step.text, false, false);
       playAudio(step.audio);
       return false;
     }

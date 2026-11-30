@@ -30,3 +30,10 @@ studio/skills/<name>/
 ## 接入状态
 
 `preprocess` / `screenwrite` / `supervise` 接入许愿与续写流水线；`direct` / `illustrate` / `voice` 接入视觉小说（导演/人物 subagent、ImageRouter 作画、CosyVoice2 配音）。Skill 正文里的工具声明是**权限上限**，实际可用工具还取决于配置与阶段。
+
+## 视觉小说共同约定
+
+- 展示文本只有 `narration` / `dialogue`；心理描写用 `narration` + `mode=thought` + `speaker`。
+- 对话与心理描写都要显示对应人物立绘；`show` / `hide` / `position` 负责调度，播放器也会自动显示说话人/思考者。
+- 同一 `staging.location` 复用同一 `background` 资源；不按场景、镜头或情绪做无意义差分。
+- 立绘固定复用，背景只生成空镜，立绘与背景分离生成。

@@ -3,7 +3,24 @@
   "required": ["scene_id", "beats", "dialogue"],
   "properties": {
     "scene_id": {"type": "string"},
-    "beats": {"type": "array", "items": {"type": "string"}},
+    "beats": {
+      "type": "array",
+      "items": {
+        "type": ["string", "object"],
+        "required": ["text"],
+        "properties": {
+          "type": {"type": "string", "enum": ["narration", "thought", "dialogue"]},
+          "mode": {"type": "string", "enum": ["normal", "thought"]},
+          "text": {"type": "string", "minLength": 1},
+          "line": {"type": "string"},
+          "speaker": {"type": "string"},
+          "position": {"type": "string", "enum": ["left", "center", "right"]},
+          "emotion": {"type": "string"},
+          "action": {"type": "string"},
+          "subtext": {"type": "string"}
+        }
+      }
+    },
     "dialogue": {
       "type": "array",
       "items": {
@@ -11,13 +28,22 @@
         "required": ["speaker", "line"],
         "properties": {
           "speaker": {"type": "string"},
-          "line": {"type": "string"},
+          "line": {"type": "string", "minLength": 1},
           "action": {"type": "string"},
-          "subtext": {"type": "string"}
+          "subtext": {"type": "string"},
+          "position": {"type": "string", "enum": ["left", "center", "right"]},
+          "emotion": {"type": "string"}
         }
       }
     },
-    "staging": {"type": "object"},
+    "staging": {
+      "type": "object",
+      "properties": {
+        "location": {"type": "string"},
+        "time": {"type": "string"},
+        "lighting": {"type": "string"}
+      }
+    },
     "character_memory_updates": {"type": "array", "items": {"type": "object"}}
   }
 }

@@ -1122,7 +1122,7 @@
       grid.appendChild(reviewCard);
     }
     var statCard = card("脚本", null);
-    statCard.appendChild(el("p", "", (stats.scenes || 0) + " 个场景 · " + (stats.dialogue || 0) + " 句台词 · " + (stats.text_chars || 0) + " 字"));
+    statCard.appendChild(el("p", "", (stats.scenes || 0) + " 个场景 · " + (stats.backgrounds || 0) + " 张背景 · " + (stats.dialogue || 0) + " 句台词 · " + (stats.thoughts || 0) + " 条心声 · " + (stats.text_chars || 0) + " 字"));
     statCard.appendChild(el("p", "muted", "资源清单：" + ((vn.assets && vn.assets.resources) || []).length + " 项"));
     grid.appendChild(statCard);
     var artCard = card("资产", null);

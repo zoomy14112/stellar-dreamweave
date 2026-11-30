@@ -54,6 +54,8 @@ python scripts/run_continue.py --live --original-file draft.md --accept-warnings
 
 用户提供的完整小说 → 导演/人物 subagent 场景改编 → VN 脚本校验 → 作画（方舟 Ark 主用 + GPT 备用 + 占位）→ 配音（CosyVoice2，缓存/缺音）→ 构建内嵌播放器 → 资源完整性校验。
 
+改编会为演出做适当调整：对话与心理描写自动显示对应人物立绘（心理描写使用 `mode=thought`），同一 `staging.location` 复用同一张背景，不按场景/情绪做无意义差分。
+
 ```bash
 python scripts/run_vn.py --novel-file novel.md --tier preview --voice key
 python scripts/run_vn.py --novel "这里是完整小说全文……" --tier preview
@@ -130,7 +132,7 @@ data/projects/<id>/vn/
 ## 测试与验收
 
 ```bash
-python tests/run_all.py                 # 197 项单元/集成测试
+python tests/run_all.py                 # 210 项单元/集成测试
 python tests/scenarios/run.py --mock    # 19 个场景，生成 docs/scenario_test_report.md
 python scripts/probe_models.py --all --yes
 python scripts/smoke_real.py --mode all
@@ -141,6 +143,7 @@ python scripts/smoke_real.py --mode all
 - `docs/verification/p5_probe.md`：四类服务真实探针通过；
 - `docs/scenario_test_report.md`：19/19 场景通过；
 - `docs/verification/p5_real_smoke.md`：三模式真实冒烟（许愿 104.1s / 残篇 46.8s / VN 多图 + 1 音频，verify ok）；
+- `docs/verification/vn_adaptation.md`：VN 演出适配、对话/心声立绘与同地点背景复用验证；
 - `docs/verification/p1_mock.md`、`p2_memory.md`：P1/P2 验收；
 - `docs/verification/ark_flash_probe.md`：方舟 `doubao-seedream-5-0-flash-260915` 真实出图成功（Ark 主用，无回退）；`ark_image_probe.md` 保留 5.5 未开通的历史记录。
 
@@ -175,7 +178,7 @@ docs/                   设计、验收与测试证据
 ## 当前边界
 
 - 方舟 Ark 的 Key 鉴权已通过；账号已开通 `doubao-seedream-5-0-flash-260915` 并真实出图；当前 `.env` 主用 Ark、备用 GPT，5.5 等未开通模型会自动回退 GPT。
-- 预览档 VN 会按档位限制背景/立绘数量，未生成项用占位图并在 `assets.json.missing` 标记。
+- 档位不再截断场景/立绘数量；背景按 `staging.location` 去重复用，缺失项用占位图并在 `assets.json.missing` 标记。
 - 方舟 flash 的透明背景需要恰好 1 张参考图；没有参考图时角色立绘使用纯色浅灰底，并在资产清单标记 `transparent_background`。
 - 制作人对话目前以只读问答为主；修改指令会记录为决策，不自动改写正文。
 - 恢复任务采用“重新启动流水线”的保守策略，未做逐阶段断点续跑；已有产物与决策会保留。

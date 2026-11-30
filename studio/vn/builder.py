@@ -39,9 +39,9 @@ def _asset_refs(script: Mapping[str, Any]) -> Iterable[str]:
             for key in ("asset", "audio", "sprite"):
                 if step.get(key):
                     yield str(step[key])
-    for character in (script.get("characters") or {}).values():
-        if isinstance(character, Mapping) and character.get("sprite"):
-            yield str(character["sprite"])
+    for character_id, character in (script.get("characters") or {}).items():
+        if isinstance(character, Mapping):
+            yield str(character.get("sprite") or f"characters/{character_id}.png")
 
 
 def _safe_relpath(value: str) -> str:
@@ -120,9 +120,11 @@ def _single_file_script(script: Mapping[str, Any], vn_dir: Path) -> tuple[dict[s
             for key in ("asset", "audio", "sprite"):
                 if step.get(key):
                     step[key] = convert(str(step[key]))
-    for character in (value.get("characters") or {}).values():
-        if isinstance(character, dict) and character.get("sprite"):
-            character["sprite"] = convert(str(character["sprite"]))
+    for character_id, character in (value.get("characters") or {}).items():
+        if isinstance(character, dict):
+            character["sprite"] = convert(
+                str(character.get("sprite") or f"characters/{character_id}.png")
+            )
     return value, total
 
 

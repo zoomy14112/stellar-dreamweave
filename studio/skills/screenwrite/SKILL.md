@@ -1,6 +1,6 @@
 ---
 name: screenwrite
-description: 在圣经与大纲约束下写小说正文；被监督打回时只做定向重写；视觉小说阶段把完整小说逐句改编为旁白/对话，不改变情节
+description: 在圣经与大纲约束下写小说正文；被监督打回时只做定向重写；视觉小说阶段把完整小说改编为旁白/对话/心声，安排立绘与同地点背景复用，不改变情节
 role: 编剧
 version: "1.0"
 triggers: [draft_chapter, revise_chapter, adapt_vn]
@@ -56,52 +56,68 @@ META>>>
 
 ## 视觉小说改编模式（VN）
 
-> 触发：用户提供**完整小说全文**，要求生成视觉小说。此模式不是自由创作，而是**不改变情节的格式改编**。
+> 触发：用户提供**完整小说全文**，要求生成视觉小说。此模式不是自由创作，而是**不改变情节的演出改编**。
 
 ### 首要原则
 
 1. **不改变情节**：不新增、删除、合并或调换事件；不改变人物关系、动机、结局、时间线与世界规则；不替人物补写原文没有的关键决定。
-2. **每一条展示文本都是旁白或对话**：视觉小说播放器只消费 `narration` 和 `dialogue` 两种文本步骤；不得把整段原文、标题、Markdown、舞台说明、括号动作或元信息当作展示文本直接塞入。
-3. **可压缩、不可改义**：允许把长段落压缩为更短旁白，把重复寒暄压缩为一句对话，但必须保留原文的语义、信息量与关键台词；关键情节与关键台词不得删除。
-4. **动作与表情不是展示文本**：动作、表情、站位、转场放进 `action` / `emotion` / `staging`，不要把「（他按剑）」「【转场】」写进 `text`。
+2. **每一条展示文本都是旁白或对话**：播放器只消费 `narration` 和 `dialogue` 两种文本步骤；不得把整段原文、标题、Markdown、舞台说明、括号动作或元信息当作展示文本直接塞入。
+3. **为演出而调整**：允许拆分/合并展示节奏、把间接引语改成忠实的直接台词、补 `show/hide/wait/background` 调度、给人物安排立绘与站位；但不得增加或删除情节信息，拿不准时保留旁白。
+4. **心理描写必须带人物**：用 `narration` + `"mode": "thought"` + `"speaker": "CH-###"`；播放器会显示该人物的立绘，并标注「心声」。只能改编原文明确的心理描写，不新增人物内心活动；多人心理无法确定视角时，降级为普通旁白。
+5. **对话必须带立绘**：`dialogue` 的 `speaker` 必须是圣经人物 ID；播放器会自动显示该人物立绘。用 `show` / `hide` 和 `position`（left/center/right）做首次上场、退场与站位调度，避免立绘在中央重叠。
+6. **同一地点复用背景**：`staging.location` 相同就使用同一个 `background` 资源字符串；不要为每个场景、每个 beat、每种情绪生成背景差分。只有地点变化才换背景；时间/天气变化默认复用同一背景。
+7. **动作与表情不是展示文本**：动作、表情、站位、转场放进 `action` / `emotion` / `staging` / `position`，不要把「（他按剑）」「【转场】」写进 `text`。
 
 ### 输出契约
 
-只输出一个 JSON 对象，结构如下（字段可按项目扩展，但 `type/text` 不得缺失）：
+只输出一个 JSON 对象；字段可按项目扩展，但 `type/text` 不得缺失：
 
 ```json
 {
+  "schema_version": 1,
+  "meta": {"title": "雨夜客栈", "author": "星辰织影"},
+  "characters": {
+    "CH-001": {"name": "沈砚", "sprite": "characters/CH-001.png"},
+    "CH-002": {"name": "阿棠", "sprite": "characters/CH-002.png"}
+  },
   "scenes": [
     {
       "id": "S01",
       "title": "雨夜客栈",
-      "source_range": "原文第1–3段",
+      "background": "backgrounds/bg_inn.png",
       "staging": {"location": "客栈大堂", "time": "三更", "lighting": "油灯"},
       "steps": [
         {"type": "narration", "text": "雨声像一层薄铁，罩住了整座客栈。"},
-        {"type": "narration", "text": "沈砚在硬板床上醒来，左肩的箭伤又疼了一下。"},
-        {"type": "dialogue", "speaker": "CH-002", "text": "客官醒了。", "emotion": "平静"},
-        {"type": "dialogue", "speaker": "CH-001", "text": "我在这里住了多久？", "emotion": "警觉"}
+        {"type": "show", "character": "CH-001", "position": "left"},
+        {"type": "narration", "mode": "thought", "speaker": "CH-001", "text": "她认得这把剑。", "position": "left"},
+        {"type": "show", "character": "CH-002", "position": "right"},
+        {"type": "dialogue", "speaker": "CH-002", "text": "客官醒了。", "emotion": "平静", "position": "right"},
+        {"type": "dialogue", "speaker": "CH-001", "text": "我在这里住了多久？", "emotion": "警觉", "position": "left"}
       ]
     }
   ],
-  "adaptation_notes": ["原文第2段拆成两条旁白；未新增情节。"]
+  "adaptation_notes": ["原文第2段拆成一条旁白与一条心声；未新增情节。"]
 }
 ```
 
 - `narration`：环境、动作、外貌、可观察状态、原文中的叙述性内容；用可朗读的完整句子，不用「旁白：」「画外音：」前缀。
-- `dialogue`：原文引号内的台词；`speaker` 必须是圣经中真实人物 ID；不得创造原文不存在的新台词；说话人无法确定时，保留为 `narration` 并在 `adaptation_notes` 说明，不要猜。
+- `narration` 可选 `speaker`：表示这段旁白聚焦的人物，播放器会显示其立绘；心理描写再加 `"mode": "thought"`，表示人物心声（thought 必须带 `speaker`，否则降级为普通旁白）。
+- `dialogue`：原文引号内或忠实改写的直接台词；`speaker` 必须是圣经中真实人物 ID；不得创造原文不存在的新台词或新信息；说话人无法确定时，保留为 `narration` 并在 `adaptation_notes` 说明，不要猜。
+- `show` / `hide`：立绘调度步骤，不是展示文本；同一人物已上场时不要重复 `show`，位置变化时再给 `position`。
+- `position`：`left` / `center` / `right`。同场 2 人优先 left/right，3 人 left/center/right；更多人物时优先给当前说话/思考者立绘，避免重叠。
+- `background`：场景级资源；同一 `staging.location` 必须复用同一个字符串。不要在每一步重复切换背景，也不要用旁白模拟转场。
 - `text` 中不得出现 HTML、Markdown、`<script>`、分镜符号、括号舞台说明或「前情提要」。
 - 一个 step 只承载一条可展示文本；长段落按语义拆成多条，不把两条独立台词塞进同一个 `text`。
-- 场景标题放 `title`，不要作为 `narration` 展示；场景切换用 `background` / `staging` 或显式 `show/hide`，不要用文本模拟转场。
+- 场景标题放 `title`；场景切换用 `background` / `staging` 或显式 `show/hide`，不要用文本模拟转场。
 
 ### 改编步骤
 
-1. 按原文顺序切场景；场景数量由小说内容决定，不按固定档位截断。
-2. 逐段判断：引号内台词 → `dialogue`；其余叙述 → `narration`；动作/表情提取到字段。
-3. 为每条台词绑定圣经人物 ID；核对说话人、知识边界与人物语气；无法确定时降级为旁白并记录。
-4. 对照原文逐段检查：事件顺序、人物、地点、时间、结局是否完全一致；删掉的只能是重复修辞，不能是情节信息。
-5. 输出前自检：每个 step 的 `type` 只能是 `narration` / `dialogue`（调度步骤另计），所有 `text` 非空，所有 `dialogue.speaker` 都是有效人物 ID。
+1. 按地点与连续动作切场景；**一个地点只建一个背景概念**，同地点场景复用同一 `background`。场景数量由小说内容决定，不按固定档位截断。
+2. 逐段判断：引号内且能确定说话人的台词 → `dialogue`；明确的心理活动 → `narration` + `mode:"thought"` + `speaker`；其余叙述 → `narration`；动作/表情提取到字段。
+3. 为每条台词和心声绑定圣经人物 ID；核对说话人、视角、知识边界与人物语气；无法确定时降级为旁白并记录。
+4. 为每个说话/思考人物安排立绘：首次上场 `show`，需要时 `hide`；给 `position`，让同时在场的人物不重叠。
+5. 对照原文逐段检查：事件顺序、人物、地点、时间、结局是否完全一致；删掉的只能是重复修辞，不能是情节信息。
+6. 输出前自检：文本步骤只有 `narration` / `dialogue`；所有 `text` 非空；所有 `dialogue.speaker` 与 `thought.speaker` 都是有效人物 ID；同一地点没有出现多个背景；没有说话/思考却没有立绘提示。
 
 ## 执行逻辑
 
@@ -111,7 +127,7 @@ META>>>
 4. 不擅自新增设定：需要新增时提交 `world_updates` 提案，不直接写进「已确定」的事实。
 5. 自检：本章是否推进目标、是否有转折、结尾是否有钩子、人物是否 OOC、是否与前文矛盾。
 6. 提交监督；被拒时**只改被标记的段落**，逐条回应问题，保留已通过部分。
-7. 视觉小说改编：按原文顺序切场景，把每一条展示文本转换成 `narration` 或 `dialogue`；动作、表情、站位、转场放字段；不改变情节、事件顺序、人物与结局。
+7. 视觉小说改编：按地点与连续动作切场景；展示文本只转成 `narration` / `dialogue`；心理描写转成 `narration` + `mode=thought` + `speaker`；对话与心声都安排对应人物立绘和站位；同一地点复用同一背景；不改变情节、事件顺序、人物与结局。
 
 ## 领域知识
 
@@ -140,6 +156,9 @@ META>>>
 - [ ] 被拒问题逐条回应，未引入新问题；
 - [ ] VN 模式：所有展示文本只有 `narration` / `dialogue` 两类；
 - [ ] VN 模式：每条对话都有有效人物 ID，未新增原文没有的台词；
+- [ ] VN 模式：心理描写使用 `mode=thought` + `speaker`，立绘给对应人物；
+- [ ] VN 模式：每条对话/心声都有立绘提示或明确的自动立绘人物，站位不重叠；
+- [ ] VN 模式：同一地点复用同一背景，没有按场景/情绪制造无意义差分；
 - [ ] VN 模式：事件顺序、人物关系、关键信息与结局未被改变。
 
 ## 协作协议
