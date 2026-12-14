@@ -43,18 +43,22 @@ python scripts/run_wish.py --live --accept-warnings      # 非阻断问题继续
 
 ```bash
 python scripts/run_continue.py --original-file draft.md --chapters 1
-python scripts/run_continue.py --live --original-file draft.md --accept-warnings
+python scripts/run_continue.py --live --original-file draft.md
 ```
 
-低温度下若编剧/监督反复打回：先自动升温重试；仍保留问题时继续合并成稿，质量报告标记 `needs_user`，不再直接中止。需要严格拦截时加 `--strict`。
+低温度下若编剧/监督反复打回：先自动升温重试；仍保留问题时继续合并成稿，质量报告标记 `needs_user`，由用户决定接受、重新生成或停止。监督不再直接中止项目。
+
+续写会先剥离引号台词，检测原文是第一/第二/第三人称，并把该人称写入契约、编剧约束与监督清单；第一人称原文不会续写成第三人称。若定向重写后仍偏离，任务以 `POV_MISMATCH` 中止，不交付错视角成稿。
 
 ### 视觉小说
 
 **输入必须是完整小说全文**（或已完成项目的成稿）；系统不会把一句愿望自动扩写成小说。
 
-用户提供的完整小说 → 导演/人物 subagent 场景改编 → VN 脚本校验 → 作画（方舟 Ark 主用 + GPT 备用 + 占位）→ 配音（CosyVoice2，缓存/缺音）→ 构建内嵌播放器 → 资源完整性校验。
+用户提供的完整小说 → 导演/人物 subagent 场景改编 → VN 脚本校验 → **用户确认剧本** → 作画（方舟 Ark 主用 + GPT 备用 + 占位）→ 配音（CosyVoice2，缓存/缺音）→ 构建内嵌播放器 → 资源完整性校验。Web 工坊中，剧本完成监督后项目停在 `awaiting_confirmation`；监督有保留意见时同样进入待用户决定状态。此时前端只展示改编后的剧本，由用户选择“接受 / 重新生成 / 停止”，不在质检页逐条展开内部问题。用户接受后才进入作画、配音和构建；CLI 默认连续执行。
 
-改编会为演出做适当调整：对话与心理描写自动显示对应人物立绘（心理描写使用 `mode=thought`），同一 `staging.location` 复用同一张背景，不按场景/情绪做无意义差分。
+改编会为演出做适当调整：对话与心理描写自动显示对应人物立绘（心理描写使用 `mode=thought`），同一 `staging.location` 复用同一张背景，不按场景/情绪做无意义差分。人物抽取优先使用原文姓名；如果全文没有姓名、只用「我/他/她」指代，则建立“叙述者/同行者”人物卡并绑定代词别名，拒绝把高考、时候等普通词当人名。前端剧本页会逐句显示 speaker、source 与推断依据。
+
+生成后先由编剧逐句确认 speaker 与 source（按场景/对话分批，输出归属表与证据）；每句 `dialogue` 必须带 `source`（原文中含该台词与说话人归属的原句/原段）。监督再逐句核对 speaker/source；未通过会把问题同时发给编剧（补说话人与来源）和导演（调整演出），修订后重新审核。最多 3 轮；仍未通过时保留问题并停在待用户决定状态，由用户选择接受、重新生成或停止。
 
 ```bash
 python scripts/run_vn.py --novel-file novel.md --tier preview --voice key
@@ -132,7 +136,7 @@ data/projects/<id>/vn/
 ## 测试与验收
 
 ```bash
-python tests/run_all.py                 # 210 项单元/集成测试
+python tests/run_all.py                 # 247 项单元/集成测试
 python tests/scenarios/run.py --mock    # 19 个场景，生成 docs/scenario_test_report.md
 python scripts/probe_models.py --all --yes
 python scripts/smoke_real.py --mode all
@@ -144,6 +148,8 @@ python scripts/smoke_real.py --mode all
 - `docs/scenario_test_report.md`：19/19 场景通过；
 - `docs/verification/p5_real_smoke.md`：三模式真实冒烟（许愿 104.1s / 残篇 46.8s / VN 多图 + 1 音频，verify ok）；
 - `docs/verification/vn_adaptation.md`：VN 演出适配、对话/心声立绘与同地点背景复用验证；
+- `docs/verification/continuation_pov.md`：残篇续写第一人称/第三人称一致性验证；
+- `docs/verification/vn_review_loop.md`：VN 监督反馈给编剧/导演、逐句对话来源核验与审核闸门；
 - `docs/verification/p1_mock.md`、`p2_memory.md`：P1/P2 验收；
 - `docs/verification/ark_flash_probe.md`：方舟 `doubao-seedream-5-0-flash-260915` 真实出图成功（Ark 主用，无回退）；`ark_image_probe.md` 保留 5.5 未开通的历史记录。
 

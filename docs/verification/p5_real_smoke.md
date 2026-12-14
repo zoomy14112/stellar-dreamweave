@@ -1,7 +1,7 @@
 # P5 真实 API 冒烟记录
 
 - 时间：2026-11-26
-- 自动化测试：189 项全绿；19/19 场景通过
+- 自动化测试：247 项全绿；19/19 场景通过
 - 主模型：`deepseek-flash`（Anthropic 协议）
 - 图像：`IMAGE_PROVIDER=ark` 主用、`gpt-image-2` 备用；方舟 `doubao-seedream-5-0-flash-260915` 已确认开通并真实出图
 - 语音：`FunAudioLLM/CosyVoice2-0.5B`（SiliconFlow）

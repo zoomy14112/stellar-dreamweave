@@ -290,7 +290,13 @@ class Project:
                 handle.write(line + "\n")
 
     # -- 圣经/大纲 -----------------------------------------------------
-    def save_bible(self, bible: Bible) -> None:
+    def save_bible(self, bible: Bible) -> Bible:
+        # 用户显式命名时，项目名与圣经标题都以用户输入为准；
+        # 圣经标题仍会原样落盘，避免前端/导出读到自动总结的名字。
+        if self.data.get("title_source") == "user":
+            user_title = str(self.data.get("title") or "").strip()
+            if user_title:
+                bible.title = user_title
         self.write_json("bible/bible.json", bible.to_dict())
         self.write_json("bible/world.json", bible.world)
         self.write_json("bible/characters.json", bible.characters)
@@ -302,6 +308,7 @@ class Project:
         # 用户显式设置的项目名优先；只有自动命名时才用圣经标题覆盖。
         if self.data.get("title_source", "auto") != "user":
             self.set_title(bible.title, source="auto")
+        return bible
 
     def load_bible(self) -> Bible:
         value = self.read_json("bible/bible.json")

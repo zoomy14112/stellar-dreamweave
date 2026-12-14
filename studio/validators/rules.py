@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from studio.contracts import Bible, Issue, Review
+from studio.pov import pov_label, pov_mismatch
 
 MIN_CHAPTER_CHARS = 150
 MAX_CHAPTER_CHARS = 30000
@@ -12,6 +13,14 @@ _META_PHRASES = ("作为AI", "作为 AI", "以下是", "希望你喜欢", "字�
 _INVALID_NAMES = {
     "他", "她", "它", "我", "你", "他们", "她们", "我们", "你们", "有人", "众人",
     "声音", "门外", "掌柜", "男人", "女人", "少年", "少女", "老人", "对方",
+    "高考", "时候", "应该", "高中", "任何", "和你", "现在", "什么", "没有",
+    "自己", "知道", "一个", "可能", "感受", "这一", "也不", "继续", "我的",
+    "一点", "自由", "喜欢", "不是", "也有", "还是", "已经", "因为", "所以",
+    "如果", "但是", "然后", "而且", "虽然", "可以", "这个", "那个", "这样",
+    "那样", "只是", "就是", "其实", "真的", "开始", "看到", "看着", "说出",
+    "回答", "问道", "说道", "笑道", "低声", "轻声", "走出", "走进", "站在",
+    "坐下", "起来", "过去", "回来", "东西", "时间", "地方", "事情", "世界",
+    "生活", "学校", "父母", "老师", "同学", "朋友", "孩子", "眼睛", "心里", "手中",
 }
 _NAME_VERB_SUFFIXES = ("说道", "问道", "答道", "低声", "轻声", "笑道", "说", "道", "问", "答", "喊", "叫", "笑", "叹")
 _APPEARANCE_PLACEHOLDERS = {"原文未描写", "未描写", "未知", "未提及", "无", "不详", "未说明"}
@@ -132,6 +141,7 @@ def validate_chapter_text(
     bible: Bible,
     *,
     chapter_id: str = "",
+    pov: str | None = None,
 ) -> list[Issue]:
     issues: list[Issue] = []
     counter = 0
@@ -168,6 +178,16 @@ def validate_chapter_text(
     }
     if known_names and not any(name in value for name in known_names):
         add("character", "本章没有出现任何已知人物名", "确认是否漏写主角/关键人物", severity="minor")
+
+    if pov:
+        problem = pov_mismatch(value, pov)
+        if not problem.get("ok"):
+            add(
+                "pov",
+                str(problem.get("message") or "叙述人称与原文不一致"),
+                str(problem.get("fix") or f"改为{pov_label(pov)}叙述"),
+                severity="blocker",
+            )
 
     return issues
 

@@ -38,11 +38,18 @@
 - `studio/tools/voice.py`：`full` 档心声使用 `speaker` 音色。
 - `studio/agents/roles.py`：圣经输出地点章节；VN 监督提示增加立绘/背景复用检查。
 
+## 监督反馈与对话来源
+
+- 生成后先由编剧 `ScreenwriterAgent.annotate_vn_dialogues()` 逐句确认 speaker 与 source（输出 scene_id/step_index/speaker/source/evidence）；不确定时标 uncertain、不猜。
+- 每条 `dialogue` 必须有 `source`（原文中含该台词与说话人归属的原句/原段）；本地确定性检查 source 是否能在原文逐字找到。
+- 监督逐句核对 speaker/source；未通过时把问题清单同时交给编剧（补 speaker/source）与导演（调整站位/立绘/背景/节奏），修订后重新审核。
+- 最多 3 轮；仍未通过时进入 `awaiting_confirmation` 并保留监督问题；用户接受后才进入作画/配音/构建。详见 `docs/verification/vn_review_loop.md`。
+
 ## 验证
 
-- 自动化测试：**210 项全绿**。
+- 自动化测试：**247 项全绿**。
 - 场景测试：**19/19 通过**。
-- Mock VN 冒烟：4 个场景共享 1 张背景，2 个角色立绘，台词/心声均带 speaker 与 position。
+- Mock VN 冒烟：4 个场景共享 1 张背景，2 个角色立绘；台词/心声均带 speaker 与 position，台词另带可核对 source。
 - 播放器模板两段内嵌 JS 均通过 `node --check`。
 - 六个 Skill 全部可加载。
 

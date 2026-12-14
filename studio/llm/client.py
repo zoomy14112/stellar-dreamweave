@@ -150,8 +150,12 @@ class TextClient:
         temperature: float,
         max_tokens: int,
         top_p: float | None,
+        thinking: str | None = None,
     ) -> dict[str, Any]:
         normalized, combined_system = _normalize_messages(messages, system)
+        thinking_mode = self.thinking if thinking is None else str(thinking).strip().lower()
+        if thinking_mode not in {"auto", "on", "off"}:
+            raise LLMError("CONFIG_ERROR", "thinking 只能是 auto/on/off")
         if self.protocol is Protocol.ANTHROPIC:
             return build_anthropic_payload(
                 model=self.model,
@@ -160,7 +164,7 @@ class TextClient:
                 temperature=temperature,
                 max_tokens=max_tokens,
                 top_p=top_p,
-                thinking=self.thinking,
+                thinking=thinking_mode,
             )
         return build_openai_payload(
             model=self.model,
@@ -169,7 +173,7 @@ class TextClient:
             temperature=temperature,
             max_tokens=max_tokens,
             top_p=top_p,
-            thinking=self.thinking,
+            thinking=thinking_mode,
         )
 
     def complete(
@@ -181,6 +185,7 @@ class TextClient:
         max_tokens: int | None = None,
         top_p: float | None = None,
         timeout: float | None = None,
+        thinking: str | None = None,
     ) -> TextResult:
         if not 0.0 <= float(temperature) <= 2.0:
             raise ValueError("temperature 必须在 0–2 之间")
@@ -192,7 +197,7 @@ class TextClient:
             raise ValueError("timeout 必须大于 0")
 
         payload = self._payload(
-            messages, system, float(temperature), output_limit, top_p
+            messages, system, float(temperature), output_limit, top_p, thinking
         )
         warnings: list[str] = []
         auth_fallback_done = False
@@ -244,10 +249,15 @@ class TextClient:
                     continue
 
                 code, hint = classify_http_error(exc.status)
-                message = redact(
-                    error_message_from_body(exc.body),
-                    [self.api_key],
-                )
+                message = error_message_from_body(exc.body)
+                if message == "未知错误":
+                    # 上游 502/429 偶尔返回空正文；保留状态码，方便定位是服务端还是脚本。
+                    message = (
+                        f"HTTP {exc.status} 返回空响应"
+                        if exc.status
+                        else "网络请求失败，响应为空"
+                    )
+                message = redact(message, [self.api_key])
                 raise LLMError(
                     code,
                     message,

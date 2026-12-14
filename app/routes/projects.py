@@ -62,6 +62,25 @@ def _read_jsonl(project: Project, relative: str, limit: int = 50) -> list[dict[s
     return items[-limit:]
 
 
+
+def _summary_vn(project: Project) -> dict[str, Any] | None:
+    """摘要里带上剧本与监督结论，确认卡片无需再取一次 /vn。"""
+    build = _public_vn_build(project.read_json("vn/build.json", None))
+    script = project.read_json("vn/script.json", None)
+    review = project.read_json("review/vn_script.json", None)
+    if not isinstance(review, dict):
+        review = project.read_json("vn/supervisor_review.json", None)
+    index = "vn/index.html" if project.path("vn/index.html").is_file() else None
+    if build is None and script is None and review is None and index is None:
+        return None
+    return {
+        "script": script if isinstance(script, dict) else None,
+        "review": review if isinstance(review, dict) else None,
+        "build": build,
+        "index": index,
+        "play_url": f"/vn/{project.data.get('id')}/index.html" if index else None,
+    }
+
 def project_summary(settings: Settings, project_id: str) -> dict[str, Any]:
     project = _project(settings, project_id)
     data = project.data
@@ -100,7 +119,7 @@ def project_summary(settings: Settings, project_id: str) -> dict[str, Any]:
         "bible_title": (project.read_json("bible/bible.json", {}) or {}).get("title")
         if isinstance(project.read_json("bible/bible.json", {}), dict)
         else None,
-        "vn": _public_vn_build(project.read_json("vn/build.json", None)),
+        "vn": _summary_vn(project),
         "profile": data.get("profile"),
     }
 
@@ -199,7 +218,7 @@ def save_bible(settings: Settings, project_id: str, body: dict[str, Any]) -> dic
         bible = Bible.from_dict(value)
     except Exception as exc:  # noqa: BLE001
         raise ApiError("BAD_BIBLE", f"圣经格式错误：{exc}", status=400) from exc
-    project.save_bible(bible)
+    bible = project.save_bible(bible)
     issues = [issue.to_dict() for issue in validate_bible(bible)]
     stale = mark_stale(project, reason="bible_edited")
     return {"bible": bible.to_dict(), "issues": issues, "stale": stale}
@@ -258,10 +277,14 @@ def project_vn(settings: Settings, project_id: str) -> dict[str, Any]:
     assets = project.read_json("vn/assets.json", None)
     art = project.read_json("vn/assets_manifest.json", None)
     voice = project.read_json("vn/voice_manifest.json", None)
+    review = project.read_json("review/vn_script.json", None)
+    if not isinstance(review, dict):
+        review = project.read_json("vn/supervisor_review.json", None)
     return {
         "project_id": project_id,
         "script": script,
         "build": build,
+        "review": review if isinstance(review, dict) else None,
         "assets": assets,
         "art": art,
         "voice": voice,

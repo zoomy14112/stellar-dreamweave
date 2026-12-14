@@ -10,6 +10,7 @@ __pycache__/
 
 # 测试目录
 test/
+tests/
 
 # 课程要求
 requirements/

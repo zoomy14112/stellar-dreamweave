@@ -496,6 +496,40 @@ class AppHandler(BaseHTTPRequestHandler):
                 project.set_status(previous_status)
             self._send_json(200, {"ok": True, "data": {"started": started}})
             return
+        if action == "accept":
+            if str(project.data.get("status") or "") != "needs_user":
+                raise ApiError("NOT_AWAITING_REVIEW", "当前项目不在待决定状态", status=409)
+            project.set_status("done")
+            project.record_decision("user_accept", {"stage": "review"})
+            self._send_json(200, {"ok": True, "data": {"accepted": True}})
+            return
+        if action == "regenerate":
+            if str(project.data.get("status") or "") not in {"needs_user", "cancelled", "failed"}:
+                raise ApiError("NOT_AWAITING_REVIEW", "当前项目不在可重新生成状态", status=409)
+            options = dict(project.data.get("options") or {})
+            options.pop("resume_script", None)
+            options.pop("force_accept", None)
+            previous_status = str(project.data.get("status") or "needs_user")
+            project.set_status("running")
+            started = start_job(
+                self.settings,
+                self.mock,
+                project_id,
+                str(project.data.get("mode") or "wish"),
+                options,
+                self.server.jobs,
+            )
+            if not started:
+                project.set_status(previous_status)
+                raise ApiError("JOB_RUNNING", "该项目已有任务在运行", status=409)
+            self._send_json(200, {"ok": True, "data": {"started": True}})
+            return
+        if action == "stop":
+            self.server.jobs.cancel(project_id)
+            project.set_status("cancelled")
+            project.record_decision("user_stop", {"stage": "review"})
+            self._send_json(200, {"ok": True, "data": {"stopped": True}})
+            return
         if action == "cancel":
             cancelled = self.server.jobs.cancel(project_id)
             self._send_json(200, {"ok": True, "data": {"cancelled": cancelled}})
@@ -535,9 +569,86 @@ class AppHandler(BaseHTTPRequestHandler):
                     pass
             self._send_json(200, {"ok": True, "data": result})
             return
+        if action == "vn" and len(parts) >= 5 and parts[4] == "accept":
+            status = str(project.data.get("status") or "")
+            if status not in {"awaiting_confirmation", "needs_user"}:
+                raise ApiError(
+                    "VN_NOT_AWAITING_DECISION",
+                    "当前项目不在等待剧本决定的状态",
+                    status=409,
+                )
+            if not isinstance(project.read_json("vn/script.json", None), dict):
+                raise ApiError("VN_NOT_READY", "视觉小说剧本尚未生成", status=400)
+            options = dict(project.data.get("options") or {})
+            options.update(
+                {key: body.get(key) for key in ("tier", "voice", "director_llm") if key in body}
+            )
+            options["resume_script"] = True
+            options["force_accept"] = True
+            project.set_status("running")
+            started = start_job(
+                self.settings,
+                self.mock,
+                project_id,
+                "vn_build",
+                options,
+                self.server.jobs,
+            )
+            if not started:
+                project.set_status(status)
+                raise ApiError("JOB_RUNNING", "该项目已有任务在运行", status=409)
+            self._send_json(200, {"ok": True, "data": {"started": True}})
+            return
+        if action == "vn" and len(parts) >= 5 and parts[4] == "regenerate":
+            status = str(project.data.get("status") or "")
+            if status not in {"awaiting_confirmation", "needs_user", "cancelled"}:
+                raise ApiError(
+                    "VN_NOT_AWAITING_DECISION",
+                    "当前项目不在可重新生成剧本的状态",
+                    status=409,
+                )
+            options = dict(project.data.get("options") or {})
+            options.pop("resume_script", None)
+            options.pop("force_accept", None)
+            options.update(
+                {key: body.get(key) for key in ("tier", "voice", "director_llm") if key in body}
+            )
+            # 重新生成剧本时移除旧播放器，避免新剧本尚未通过时前端仍打开旧构建。
+            for relative in ("vn/index.html", "vn/index_single.html", "vn/build.json"):
+                project.path(relative).unlink(missing_ok=True)
+            project.set_status("running")
+            started = start_job(
+                self.settings,
+                self.mock,
+                project_id,
+                "vn",
+                options,
+                self.server.jobs,
+            )
+            if not started:
+                project.set_status(status)
+                raise ApiError("JOB_RUNNING", "该项目已有任务在运行", status=409)
+            self._send_json(200, {"ok": True, "data": {"started": True}})
+            return
+        if action == "vn" and len(parts) >= 5 and parts[4] == "stop":
+            self.server.jobs.cancel(project_id)
+            project.set_status("cancelled")
+            project.record_decision("vn_user_stop", {"stage": "vn"})
+            self._send_json(200, {"ok": True, "data": {"stopped": True}})
+            return
         if action == "vn" and len(parts) >= 5 and parts[4] == "build":
+            if str(project.data.get("status") or "") == "awaiting_confirmation":
+                raise ApiError(
+                    "VN_CONFIRM_REQUIRED",
+                    "剧本尚未确认；请先查看并确认剧本",
+                    status=409,
+                )
             options = dict(project.data.get("options") or {})
             options.update({key: body.get(key) for key in ("tier", "voice", "director_llm") if key in body})
+            # 已有确认剧本时，“重新构建”只重跑作画/配音/构建，不重新改编。
+            options["resume_script"] = bool(
+                isinstance(project.read_json("vn/script.json", None), dict)
+            )
             previous_status = str(project.data.get("status") or "done")
             project.set_status("running")
             started = start_job(self.settings, self.mock, project_id, "vn_build", options, self.server.jobs)
@@ -570,16 +681,6 @@ class AppHandler(BaseHTTPRequestHandler):
                 200,
                 {"ok": True, "data": self._review_chapter(project, parts[4])},
             )
-            return
-        if action == "review" and len(parts) >= 6 and parts[5] == "decision":
-            issue_id = parts[4]
-            decision = str(body.get("decision") or "").strip()
-            if decision not in {"retry", "manual", "adjust", "force_accept", "reject"}:
-                raise ApiError("BAD_DECISION", "decision 不合法", status=400)
-            record = project.record_decision(
-                "review_decision", {"issue_id": issue_id, "decision": decision, "note": body.get("note", "")}
-            )
-            self._send_json(200, {"ok": True, "data": record})
             return
         raise ApiError("NOT_FOUND", f"未知项目操作：{path}", status=404)
 
@@ -644,6 +745,10 @@ class AppHandler(BaseHTTPRequestHandler):
         lines = raw.splitlines()
         body = "\n".join(lines[2:]).strip() if len(lines) >= 2 and lines[0].startswith("##") else raw.strip()
         draft = ChapterDraft(text=body, meta={})
+        analysis = project.read_json("continuation/analysis.json", {}) or {}
+        pov = str((analysis if isinstance(analysis, dict) else {}).get("pov") or "")
+        if not pov:
+            pov = str((project.data.get("params") or {}).get("pov") or "")
         backend = MockBackend() if self.mock else LiveBackend.from_settings(self.settings)
         try:
             skills = load_all_skills()
@@ -652,7 +757,7 @@ class AppHandler(BaseHTTPRequestHandler):
                 backend,
                 logger=AgentLogger(project.log_path(), secrets=(self.settings.main_api_key,)),
                 project=project,
-            ).review_chapter(bible, plan, draft, round_no=1)
+            ).review_chapter(bible, plan, draft, round_no=1, pov=pov)
         except SkillError as exc:
             raise ApiError("SKILL_ERROR", str(exc), status=500) from exc
         project.save_review(plan.id, review, round_no=1)
@@ -705,7 +810,7 @@ class AppHandler(BaseHTTPRequestHandler):
         filename = str(body.get("filename") or "upload.txt").replace("\\", "/").split("/")[-1]
         text = body.get("text")
         if isinstance(text, str):
-            return {"filename": filename, "text": text[:500_000], "kind": "text"}
+            return {"filename": filename, "text": text, "kind": "text"}
         encoded = body.get("content_base64")
         if not isinstance(encoded, str) or not encoded.strip():
             raise ApiError("BAD_UPLOAD", "需要 text 或 content_base64", status=400)
@@ -718,7 +823,7 @@ class AppHandler(BaseHTTPRequestHandler):
         suffix = Path(filename).suffix.lower()
         if suffix in {".txt", ".md", ".markdown"}:
             try:
-                return {"filename": filename, "text": data.decode("utf-8")[:500_000], "kind": "text"}
+                return {"filename": filename, "text": data.decode("utf-8"), "kind": "text"}
             except UnicodeDecodeError as exc:
                 raise ApiError("BAD_ENCODING", "文本不是 UTF-8", status=400) from exc
         if data.startswith(b"%PDF") or suffix == ".pdf":
@@ -751,7 +856,7 @@ class AppHandler(BaseHTTPRequestHandler):
                     status=422,
                     hint=(result.stderr or "")[:200],
                 )
-            return result.stdout[:500_000]
+            return result.stdout
         except FileNotFoundError as exc:
             raise ApiError("PDF_TOOL_MISSING", "未安装 mutool，无法抽取 PDF", status=501) from exc
         except subprocess.TimeoutExpired as exc:

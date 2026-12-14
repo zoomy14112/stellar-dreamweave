@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from typing import Any, Iterable
+from typing import Any, Iterable, Mapping
 
 from studio.llm.jsonx import JSONExtractError, extract_json
 from studio.skills_loader import Skill
@@ -70,6 +70,7 @@ def build_system_prompt(
     output_mode: str,
     tools: Iterable[dict[str, str]] = (),
     max_tool_steps: int = 3,
+    schema_override: Mapping[str, Any] | None = None,
 ) -> str:
     tool_list = list(tools)
     parts = [
@@ -82,9 +83,10 @@ def build_system_prompt(
         parts.append(TOOL_PROTOCOL.format(tools=rendered, max_steps=max_tool_steps))
     parts.append(JSON_CONTRACT if output_mode == "json" else PROSE_CONTRACT)
     if output_mode == "json":
+        schema = schema_override if schema_override is not None else skill.schema
         parts.append(
             "## JSON Schema\n\n```json\n"
-            + json.dumps(skill.schema, ensure_ascii=False, indent=2)
+            + json.dumps(schema, ensure_ascii=False, indent=2)
             + "\n```"
         )
     return "\n\n".join(part.strip() for part in parts if part and part.strip())

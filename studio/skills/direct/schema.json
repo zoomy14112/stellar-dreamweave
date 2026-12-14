@@ -17,7 +17,8 @@
           "position": {"type": "string", "enum": ["left", "center", "right"]},
           "emotion": {"type": "string"},
           "action": {"type": "string"},
-          "subtext": {"type": "string"}
+          "subtext": {"type": "string"},
+          "source": {"type": "string"}
         }
       }
     },
@@ -32,7 +33,8 @@
           "action": {"type": "string"},
           "subtext": {"type": "string"},
           "position": {"type": "string", "enum": ["left", "center", "right"]},
-          "emotion": {"type": "string"}
+          "emotion": {"type": "string"},
+          "source": {"type": "string"}
         }
       }
     },

@@ -46,9 +46,6 @@
     chat: function (id) { return get(projectPath(id, "/chat")); },
     chatSend: function (id, message) { return post(projectPath(id, "/chat"), { message: message }); },
     decisions: function (id) { return get(projectPath(id, "/decisions")); },
-    decision: function (id, issueId, decision) {
-      return post(projectPath(id, "/review/" + encodeURIComponent(issueId) + "/decision"), { decision: decision });
-    },
     bible: function (id) { return get(projectPath(id, "/bible")); },
     saveBible: function (id, bible) { return put(projectPath(id, "/bible"), { bible: bible }); },
     saveChapter: function (id, chapter, text) {
@@ -66,6 +63,12 @@
     exportProject: function (id, format) { return post(projectPath(id, "/export"), { format: format }); },
     vn: function (id) { return get(projectPath(id, "/vn")); },
     buildVn: function (id, body) { return post(projectPath(id, "/vn/build"), body || {}); },
+    acceptVn: function (id, body) { return post(projectPath(id, "/vn/accept"), body || {}); },
+    regenerateVn: function (id, body) { return post(projectPath(id, "/vn/regenerate"), body || {}); },
+    stopVn: function (id, body) { return post(projectPath(id, "/vn/stop"), body || {}); },
+    acceptProject: function (id, body) { return post(projectPath(id, "/accept"), body || {}); },
+    regenerateProject: function (id, body) { return post(projectPath(id, "/regenerate"), body || {}); },
+    stopProject: function (id, body) { return post(projectPath(id, "/stop"), body || {}); },
     exportVn: function (id) { return post(projectPath(id, "/vn/export"), {}); },
     retryAsset: function (id, assetId) {
       return post(projectPath(id, "/vn/assets/" + encodeURIComponent(assetId) + "/retry"), {});

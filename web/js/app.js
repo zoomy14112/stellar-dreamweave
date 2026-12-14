@@ -5,7 +5,8 @@
   var MODE_NAMES = { wish: "许愿式创作", continue: "残篇续写", vn: "视觉小说" };
   var STATUS_NAMES = {
     created: "已创建", running: "运行中", done: "已完成", failed: "失败",
-    cancelled: "已取消", needs_user: "待用户决定", needs_clarification: "待澄清"
+    cancelled: "已取消", needs_user: "待用户决定", needs_clarification: "待澄清",
+    awaiting_confirmation: "待确认剧本"
   };
   var state = {
     health: null,
@@ -76,7 +77,7 @@
     if (status === "done") return "is-ok";
     if (status === "running") return "is-running";
     if (status === "failed") return "is-bad";
-    if (status === "needs_user" || status === "needs_clarification") return "is-warn";
+    if (status === "needs_user" || status === "needs_clarification" || status === "awaiting_confirmation") return "is-warn";
     return "";
   }
 
@@ -670,10 +671,6 @@
     modeNote.appendChild(el("span", "field__label", "运行模式"));
     modeNote.appendChild(el("p", "note", backendMode + "；由服务启动参数决定。"));
     runMode.appendChild(modeNote);
-    runMode.appendChild(field("审查警告", select("accept_warnings", mode === "continue" ? "yes" : "no", [
-      { value: "no", label: "严格：两轮不过就暂停" },
-      { value: "yes", label: "非阻断警告继续" }
-    ])));
     if (mode === "wish") {
       runMode.appendChild(field("澄清方式", select("assume_defaults", "ask", [
         { value: "ask", label: "先让我选择澄清问题" },
@@ -710,7 +707,6 @@
       tier: value("tier") || "preview",
       voice: value("voice") || "key",
       start: value("start") === "yes",
-      accept_warnings: value("accept_warnings") === "yes",
       assume_defaults: value("assume_defaults") === "default",
       params: {
         chapters: Number(value("chapters") || 3),
@@ -816,7 +812,19 @@
         var card = document.querySelector(".clarification-card");
         if (card) card.scrollIntoView({ behavior: "smooth", block: "center" });
       }, "btn btn--primary"));
-    } else if (["created", "failed", "needs_user", "cancelled"].indexOf(project.status) >= 0) {
+    } else if (project.status === "awaiting_confirmation") {
+      actions.appendChild(button("查看剧本并决定", function () {
+        location.hash = "#/project/" + encodeURIComponent(project.id) + "/vn";
+      }, "btn btn--primary"));
+    } else if (project.mode === "vn" && project.status === "needs_user") {
+      actions.appendChild(button("查看剧本并决定", function () {
+        location.hash = "#/project/" + encodeURIComponent(project.id) + "/vn";
+      }, "btn btn--primary"));
+    } else if (project.status === "needs_user") {
+      actions.appendChild(button("查看并决定", function () {
+        location.hash = "#/project/" + encodeURIComponent(project.id);
+      }, "btn btn--primary"));
+    } else if (["created", "failed", "cancelled"].indexOf(project.status) >= 0) {
       actions.appendChild(button("开始 / 继续", async function () {
         try { await API.start(project.id, {}); showToast("任务已启动"); location.reload(); } catch (error) { showToast(error.message); }
       }, "btn btn--primary"));
@@ -891,7 +899,104 @@
       grid.appendChild(clarificationCard(projectId, summary.clarification));
     }
     body.appendChild(grid);
+    if (project.status === "awaiting_confirmation") {
+      body.appendChild(scriptConfirmationCard(projectId, summary, vn));
+    }
+    if (project.status === "needs_user") {
+      body.appendChild(needsUserCard(projectId, summary, quality, vn));
+    }
     body.appendChild(decisionPanel(summary));
+  }
+
+  function scriptConfirmationCard(projectId, summary, vn) {
+    var script = (vn && vn.script) || {};
+    var scenes = script.scenes || [];
+    var dialogueCount = 0;
+    scenes.forEach(function (scene) {
+      (scene.steps || []).forEach(function (step) {
+        if (step.type === "dialogue") dialogueCount += 1;
+      });
+    });
+    var panel = card("改编剧本已拟定", null, "panel--warn");
+    var review = (vn && vn.review) || {};
+    var reviewIssues = review.issues || review.blockers || [];
+    var reviewPassed = (review.verdict || review.status) === "pass" && !reviewIssues.length;
+    panel.appendChild(el("p", "", reviewPassed
+      ? "剧本已经过改编与监督审核，尚未开始作画、配音和构建。请先查看并确认。"
+      : "剧本已生成，监督仍保留意见；尚未开始作画、配音和构建。请查看后决定接受、重新生成或停止。"));
+    var castNames = Object.keys(script.characters || {}).map(function (cid) {
+      return (script.characters[cid] || {}).name || cid;
+    });
+    panel.appendChild(el("p", "muted", scenes.length + " 个场景 · " + dialogueCount + " 句台词 · " + castNames.length + " 个人物"));
+    if (castNames.length) panel.appendChild(el("p", "muted", "人物：" + castNames.join("、")));
+    panel.appendChild(actionRow([
+      link("查看剧本并决定 →", "#/project/" + encodeURIComponent(projectId) + "/vn", "btn btn--primary")
+    ]));
+    return panel;
+  }
+
+  function pausedStage(project) {
+    var stages = project.stages || {};
+    var keys = Object.keys(stages);
+    for (var i = keys.length - 1; i >= 0; i -= 1) {
+      var stage = stages[keys[i]] || {};
+      if (stage.status === "needs_user") return { name: keys[i], stage: stage };
+    }
+    return null;
+  }
+
+  function latestDecision(summary, kinds) {
+    var decisions = summary.decisions || [];
+    for (var i = decisions.length - 1; i >= 0; i -= 1) {
+      if (kinds.indexOf(decisions[i].kind) >= 0) return decisions[i];
+    }
+    return null;
+  }
+
+  function needsUserCard(projectId, summary, quality, vn) {
+    var paused = pausedStage(summary.project);
+    var decision = latestDecision(summary, ["needs_user", "vn_script_blocked", "supervisor_advisory", "accept_warnings"]);
+    var isVn = summary.project.mode === "vn";
+    var message = isVn
+      ? "剧本已生成，等待你选择：接受、重新生成或停止。"
+      : ((paused && paused.stage.message) ||
+        (decision && (decision.message || decision.summary)) ||
+        "监督闸门已暂停，等待你决定是否重试或检查问题。");
+    var panel = card(isVn ? "剧本等待决定" : "需要你决定", null, "panel--warn");
+    if (paused && !isVn) panel.appendChild(el("p", "muted", "暂停阶段：" + paused.name));
+    panel.appendChild(el("p", "", message));
+    var actions = actionRow([]);
+    if (isVn) {
+      actions.appendChild(link("查看剧本并决定 →", "#/project/" + encodeURIComponent(projectId) + "/vn", "btn btn--primary"));
+    } else {
+      actions.appendChild(button("接受", async function () {
+        try {
+          await API.acceptProject(projectId, {});
+          showToast("已接受当前成稿");
+          location.reload();
+        } catch (error) { showToast(error.message); }
+      }, "btn btn--primary"));
+      actions.appendChild(button("重新生成", async function () {
+        try {
+          await API.regenerateProject(projectId, {});
+          showToast("已重新开始生成");
+          location.reload();
+        } catch (error) { showToast(error.message); }
+      }, "btn btn--ghost"));
+      actions.appendChild(button("停止", async function () {
+        try {
+          await API.stopProject(projectId, {});
+          showToast("已停止项目流程");
+          location.reload();
+        } catch (error) { showToast(error.message); }
+      }, "btn btn--danger"));
+      if (quality && quality.quality) {
+        actions.appendChild(link("查看质量报告 →", "#/project/" + encodeURIComponent(projectId) + "/quality", "btn btn--ghost"));
+      }
+    }
+    panel.appendChild(actions);
+    if (!isVn) panel.appendChild(el("p", "note", "接受会把项目标记为完成；重新生成会从当前输入重新执行；停止会保留项目。"));
+    return panel;
   }
 
   function clarificationCard(projectId, clarification) {
@@ -1041,6 +1146,14 @@
     });
     score.appendChild(dl);
     grid.appendChild(score);
+    if (summary.project.mode === "vn") {
+      var vnNote = card("视觉小说质检摘要", null);
+      vnNote.appendChild(el("p", "", "视觉小说只展示质检摘要，不逐条展开内部脚本问题。"));
+      vnNote.appendChild(el("p", "muted", "请在视觉小说页查看改编剧本，并选择接受、重新生成或停止。"));
+      grid.appendChild(vnNote);
+      body.appendChild(grid);
+      return;
+    }
     var issues = card("问题", null);
     var list = el("div", "issue-list");
     (value.issues || []).forEach(function (issue) {
@@ -1048,16 +1161,6 @@
       item.appendChild(el("b", "", (issue.id || "") + " · " + (issue.artifact_id || "")));
       item.appendChild(el("span", "", issue.evidence || ""));
       item.appendChild(el("small", "", "状态：" + (issue.status || "open") + " · 规则：" + (issue.rule_id || "—")));
-      if (issue.status === "open") {
-        item.appendChild(actionRow([
-          button("记录强制接受", async function () {
-            try {
-              await API.decision(projectId, issue.id, "force_accept");
-              showToast("已记录决定：" + issue.id);
-            } catch (error) { showToast(error.message); }
-          }, "btn btn--ghost")
-        ]));
-      }
       list.appendChild(item);
     });
     if (!list.children.length) list.appendChild(el("p", "muted", "没有记录问题。"));
@@ -1069,8 +1172,112 @@
     body.appendChild(report);
   }
 
+  function vnScriptCard(projectId, script, summary, options) {
+    options = options || {};
+    var scenes = script.scenes || [];
+    var characters = script.characters || {};
+    var dialogueCount = 0;
+    var panel = card("改编剧本", null, summary.project.status === "awaiting_confirmation" ? "panel--warn" : "");
+    scenes.forEach(function (scene) {
+      (scene.steps || []).forEach(function (step) { if (step.type === "dialogue") dialogueCount += 1; });
+    });
+    var castNames = Object.keys(characters).map(function (cid) {
+      return (characters[cid] || {}).name || cid;
+    });
+    panel.appendChild(el("p", "muted", scenes.length + " 个场景 · " + dialogueCount + " 句台词 · 监督意见随剧本保留；确认后进入作画、配音与构建"));
+    if (castNames.length) panel.appendChild(el("p", "muted", "人物：" + castNames.join("、")));
+    var list = el("div", "script-scenes");
+    scenes.forEach(function (scene, index) {
+      var item = el("details", "script-scene");
+      if (index === 0) item.open = true;
+      var staging = scene.staging || {};
+      var head = (scene.title || scene.id || ("场景 " + (index + 1)));
+      if (staging.location) head += " · " + staging.location;
+      item.appendChild(el("summary", "", head));
+      (scene.steps || []).forEach(function (step) {
+        if (step.type === "dialogue") {
+          var line = el("div", "script-line");
+          var speaker = (characters[step.speaker] || {}).name || step.speaker || "？";
+          line.appendChild(el("b", "script-speaker", speaker));
+          var body = el("div", "");
+          body.appendChild(el("span", "", step.text || ""));
+          if (options.showSources !== false && step.source) {
+            body.appendChild(el("small", "script-source", "来源：" + step.source));
+          }
+          if (options.showSources !== false && step.speaker_evidence) {
+            body.appendChild(el("small", "script-source", "依据：" + step.speaker_evidence));
+          }
+          line.appendChild(body);
+          item.appendChild(line);
+        } else if (step.type === "narration") {
+          var narration = el("div", "script-line script-line--narration");
+          var who = step.mode === "thought"
+            ? ((characters[step.speaker] || {}).name || step.speaker || "人物") + "（心声）"
+            : "旁白";
+          narration.appendChild(el("b", "script-speaker", who));
+          narration.appendChild(el("span", "", step.text || ""));
+          item.appendChild(narration);
+        }
+      });
+      list.appendChild(item);
+    });
+    panel.appendChild(list);
+    return panel;
+  }
+
+  function vnDecisionCard(projectId, summary) {
+    var status = summary.project.status;
+    var panel = card("由你决定", null, "panel--warn");
+    panel.appendChild(el("p", "", "请先查看上面的改编剧本，然后选择下一步。"));
+    panel.appendChild(el("p", "muted", "接受：带着当前剧本进入作画、配音和构建。重新生成：重新改编剧本。停止：保留项目，停止本次流程。"));
+    panel.appendChild(actionRow([
+      button("接受", async function () {
+        try {
+          await API.acceptVn(projectId, {});
+          showToast("已接受剧本，开始生成视觉小说");
+          location.reload();
+        } catch (error) { showToast(error.message); }
+      }, "btn btn--primary"),
+      button("重新生成", async function () {
+        try {
+          await API.regenerateVn(projectId, {});
+          showToast("已重新开始生成剧本");
+          location.reload();
+        } catch (error) { showToast(error.message); }
+      }, "btn btn--ghost"),
+      button("停止", async function () {
+        try {
+          await API.stopVn(projectId, {});
+          showToast("已停止视觉小说流程");
+          location.reload();
+        } catch (error) { showToast(error.message); }
+      }, "btn btn--danger")
+    ]));
+    return panel;
+  }
+
   function renderVnTab(body, projectId, vn, summary) {
     if (!vn || !vn.index) {
+      var status = summary.project.status;
+      if (vn && vn.script) {
+        body.appendChild(vnScriptCard(projectId, vn.script, summary, { showSources: false }));
+      }
+      if (status === "awaiting_confirmation" || status === "needs_user") {
+        body.appendChild(vnDecisionCard(projectId, summary));
+        return;
+      }
+      if (status === "running") {
+        body.appendChild(card("正在生成", null));
+        return;
+      }
+      if (status === "cancelled") {
+        body.appendChild(card("已停止", null, "panel--warn"));
+        return;
+      }
+      if ((!vn || !vn.script) && (status === "needs_user" || status === "awaiting_confirmation")) {
+        body.appendChild(vnDecisionCard(projectId, summary));
+        return;
+      }
       var empty = card("还没有视觉小说", null);
       empty.appendChild(el("p", "", "从当前正文改编，生成可双击的 HTML5 播放器。Mock 模式用占位资源。"));
       var form = el("div", "vn-controls");
@@ -1206,21 +1413,90 @@
       } catch (error) { msg.textContent = error.message; }
     }, "btn btn--primary")]));
     body.appendChild(panel);
-    var questions = value.questions || [];
+    var questions = Array.isArray(value.questions) ? value.questions : [];
     if (questions.length) {
       var qCard = card("圣经中的澄清问题", null);
-      var qList = el("div", "decision-list");
+      qCard.appendChild(el("p", "muted", "逐题选择或填写答案；应用后会写入圣经，并加入后续创作假设。"));
+      var qList = el("div", "question-list");
+      var questionControls = [];
       questions.forEach(function (question, index) {
-        var row = el("div", "clarify-item");
-        row.appendChild(el("b", "", (question.id || ("q" + (index + 1))) + " · " + (question.question || "")));
+        var item = el("fieldset", "question-item");
+        var title = (question.field ? question.field + " · " : "") + (question.question || ("问题 " + (index + 1)));
+        item.appendChild(el("legend", "", title));
+        var selected = question.answer || question.default || "";
+        var controls = [];
+        var options = Array.isArray(question.options) ? question.options : [];
+        if (options.length) {
+          var group = el("div", "question-options");
+          options.forEach(function (option) {
+            var optionLabel = el("label", "question-option");
+            var radio = input("bible_question_" + index, option, "radio", {
+              name: "bible_question_" + index
+            });
+            radio.checked = String(option) === String(selected);
+            optionLabel.appendChild(radio);
+            optionLabel.appendChild(document.createTextNode(option));
+            group.appendChild(optionLabel);
+            controls.push(radio);
+          });
+          item.appendChild(group);
+        } else {
+          var freeText = input("bible_question_" + index, selected, "text");
+          item.appendChild(field("你的回答", freeText));
+          controls.push(freeText);
+        }
         var bits = [];
-        if (question.options && question.options.length) bits.push("选项：" + question.options.join(" / "));
         if (question.default) bits.push("默认：" + question.default);
         if (question.impact) bits.push("影响：" + question.impact);
-        if (bits.length) row.appendChild(el("small", "muted", bits.join(" · ")));
-        qList.appendChild(row);
+        if (bits.length) item.appendChild(el("small", "muted", bits.join(" · ")));
+        if (question.answer) item.appendChild(el("p", "note", "已记录：" + question.answer));
+        qList.appendChild(item);
+        questionControls.push(controls);
       });
       qCard.appendChild(qList);
+      qCard.appendChild(actionRow([button("应用选择并保存", async function () {
+        var parsed;
+        try {
+          parsed = JSON.parse(area.value);
+        } catch (error) {
+          msg.textContent = "JSON 解析失败：" + error.message;
+          return;
+        }
+        var parsedQuestions = Array.isArray(parsed.questions) ? parsed.questions : [];
+        questions.forEach(function (question, index) {
+          var controls = questionControls[index] || [];
+          var answer = "";
+          for (var i = 0; i < controls.length; i += 1) {
+            if (controls[i].type === "radio") {
+              if (controls[i].checked) { answer = controls[i].value; break; }
+            } else {
+              answer = String(controls[i].value || "").trim();
+              break;
+            }
+          }
+          if (!answer) return;
+          var target = parsedQuestions[index];
+          if (!target || typeof target !== "object") {
+            target = {};
+            parsedQuestions[index] = target;
+          }
+          target.answer = answer;
+          target.answer_source = "user";
+          var note = (question.question || question.field || ("问题 " + (index + 1))) +
+            " → " + answer + "（用户选择）";
+          parsed.assumptions = Array.isArray(parsed.assumptions) ? parsed.assumptions : [];
+          if (parsed.assumptions.indexOf(note) < 0) parsed.assumptions.push(note);
+        });
+        parsed.questions = parsedQuestions;
+        try {
+          var result = await API.saveBible(projectId, parsed);
+          area.value = JSON.stringify(parsed, null, 2);
+          msg.textContent = "已应用选择并保存；本地规则问题 " + (result.issues || []).length + " 项。";
+          showToast("澄清选择已保存");
+        } catch (error) {
+          msg.textContent = error.message;
+        }
+      }, "btn btn--primary")]));
       body.appendChild(qCard);
     }
   }

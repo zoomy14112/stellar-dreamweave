@@ -119,12 +119,16 @@ def render_quality_markdown(value: dict[str, Any]) -> str:
         f"{value.get('stats', {}).get('chars', 0)} 字 / "
         f"修复 {value.get('stats', {}).get('fixed_issues', 0)} 项 / "
         f"未解决 {value.get('stats', {}).get('open_issues', 0)} 项",
+    ]
+    if value.get("pov_label"):
+        lines.append(f"- 叙述人称：**{value.get('pov_label')}**（{value.get('pov', '')}）")
+    lines.extend([
         "",
         "## 章节",
         "",
         "| 章节 | 标题 | 轮次 | 分数 | 字数 |",
         "|---|---|---:|---:|---:|",
-    ]
+    ])
     for chapter in value.get("chapters", []):
         lines.append(
             f"| {chapter.get('id', '')} | {chapter.get('title', '')} | "

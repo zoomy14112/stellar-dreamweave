@@ -42,8 +42,8 @@ schema: schema.json
     {"type": "thought", "text": "她认得这把剑。", "speaker": "CH-001", "position": "left", "emotion": "警觉"}
   ],
   "dialogue": [
-    {"speaker": "CH-001", "line": "谁？", "action": "按剑", "subtext": "他其实站不稳", "position": "left", "emotion": "警觉"},
-    {"speaker": "CH-002", "line": "客官，雨大，先把刀放下。", "action": "擦杯", "subtext": "她知道那把刀是谁的", "position": "right", "emotion": "平静"}
+    {"speaker": "CH-001", "line": "谁？", "action": "按剑", "subtext": "他其实站不稳", "position": "left", "emotion": "警觉", "source": "沈砚问：“谁？”"},
+    {"speaker": "CH-002", "line": "客官，雨大，先把刀放下。", "action": "擦杯", "subtext": "她知道那把刀是谁的", "position": "right", "emotion": "平静", "source": "阿棠说：“客官，雨大，先把刀放下。”"}
   ],
   "staging": {"location": "客栈大堂", "time": "三更", "lighting": "油灯"},
   "character_memory_updates": []
@@ -57,7 +57,8 @@ schema: schema.json
 - **心理描写**：`beats` 里用对象 `{"type": "thought", "text": "...", "speaker": "CH-###"}`；不要写成普通旁白，也不要把心声写成台词。
 - **背景复用**：`staging.location` 是背景去重键；同一地点只对应一个背景，不要为每个 beat、每种情绪或每个镜头生成背景差分。只有地点变化才换背景；时间/天气变化默认复用同一背景。
 - **演出调整**：可以补节拍、停顿、上场/退场、反应镜头与站位；不得新增、删除或调换改变主线的剧情。
-- **文本边界**：展示文本仍然只能是 `narration` / `dialogue`；动作、表情、潜台词、站位放字段，不写进 `text`。
+- **文本边界**：展示文本仍然只能是 `narration` / `dialogue`；动作、表情、潜台词、站位放字段，不写进 `text`；旁白保留原文叙述人称。
+- **来源必填**：每条 `dialogue` 必须有 `source`，填原文中包含该台词与说话人归属的原句/原段；不得用改写后的台词冒充来源。有显式说话标注时严格按标注；无标注时，若相邻台词形成双人交替轮换，source 带相邻上下文并在 `speaker_evidence` 说明“按相邻对话交替推断”；无法由标注或轮换确定时降级为旁白，不要硬猜。监督会逐句核对 speaker/source，未通过会打回给编剧和导演共同修订。
 
 ## 执行逻辑
 
@@ -90,7 +91,7 @@ schema: schema.json
 - [ ] 台词之间有信息差与潜台词；
 - [ ] 没有所有人都一个腔调；
 - [ ] 调度/表情/站位与场景文本一致；
-- [ ] VN：每条对话/心声都有对应人物立绘，站位不重叠；
+- [ ] VN：每条对话有可核对的 `source` 与正确 speaker，心声立绘对应，站位不重叠；
 - [ ] VN：同一地点复用同一背景，没有无意义的背景差分；
 - [ ] VN：演出调整没有改变主线与人物关系；
 - [ ] 人物记忆更新有依据。

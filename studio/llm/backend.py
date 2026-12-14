@@ -20,6 +20,7 @@ class LLMBackend(Protocol):
         system: str | None,
         temperature: float,
         max_tokens: int,
+        thinking: str | None = None,
     ) -> TextResult: ...
 
 
@@ -54,12 +55,14 @@ class LiveBackend:
         system: str | None,
         temperature: float,
         max_tokens: int,
+        thinking: str | None = None,
     ) -> TextResult:
         return self.client.complete(
             messages,
             system=system,
             temperature=temperature,
             max_tokens=max_tokens,
+            thinking=thinking,
         )
 
 
@@ -79,6 +82,7 @@ class ScriptedBackend:
         system: str | None,
         temperature: float,
         max_tokens: int,
+        thinking: str | None = None,
     ) -> TextResult:
         self.calls.append(
             {
@@ -86,6 +90,7 @@ class ScriptedBackend:
                 "task_id": task_id,
                 "temperature": temperature,
                 "max_tokens": max_tokens,
+                "thinking": thinking,
                 "system": system or "",
             }
         )
@@ -504,6 +509,7 @@ class MockBackend:
         system: str | None,
         temperature: float,
         max_tokens: int,
+        thinking: str | None = None,
     ) -> TextResult:
         self.calls.append(
             {
@@ -511,6 +517,7 @@ class MockBackend:
                 "task_id": task_id,
                 "temperature": temperature,
                 "max_tokens": max_tokens,
+                "thinking": thinking,
             }
         )
 

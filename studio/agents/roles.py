@@ -5,12 +5,19 @@ from __future__ import annotations
 import json
 from typing import Any, Iterable, Mapping
 
-from studio.agents.base import AgentError, SubAgent
+from studio.agents.base import AgentError, SubAgent, describe_exception
 from studio.contracts import Bible, ChapterDraft, ChapterPlan, Review
 from studio.memory.context import ContextBlock
 from studio.memory.profile import Profile
 from studio.params import ProjectParams
+from studio.pov import pov_instruction, pov_label
 from studio.skills_loader import Skill
+from studio.vn.script import (
+    DIALOGUE_MAP_SCHEMA,
+    SCENE_REVISION_SCHEMA,
+    normalize_script,
+    normalize_steps,
+)
 
 
 def _json(value: Any) -> str:
@@ -106,6 +113,9 @@ def format_state(state: dict[str, Any]) -> str:
     if not state:
         return "暂无故事状态。"
     lines = [f"当前章节：{state.get('chapter') or '无'}"]
+    pov = str(state.get("pov") or "").strip()
+    if pov:
+        lines.append(f"叙述人称：{pov_label(pov)}（{pov}）；续写不得切换")
     chapters = state.get("chapters") or []
     if chapters:
         lines.append("前情摘要：")
@@ -192,7 +202,10 @@ class PreprocessorAgent:
             )
         task += (
             "人物提取硬要求：\n"
-            "- name 必须是原文中真实出现的人名；不得把「他/她/我/你/掌柜/声音/众人」等代词或称谓当人名；\n"
+            "- name 必须是原文中真实出现的人名；有姓名时不得把「他/她/我/你/掌柜/声音/众人」等代词或称谓当人名；\n"
+            "- 若原文没有给出姓名、但稳定使用「我/他/她」指代角色，必须为这些角色建人物卡："
+            "name 使用「叙述者」「同行者」等稳定称谓，把 我/他/她 放入 aliases；不要因为“不是人名”而丢弃；\n"
+            "- 绝不能把「高考/时候/应该/高中/任何」等普通词、抽象词、时间词当人名；\n"
             "- 同一人物的别名、昵称、称谓合并到 aliases，不要拆成多个角色；id 使用 CH-### 且唯一；\n"
             "- appearance 必须是具体可见特征（hair/eyes/outfit/build/age 等），不要只写气质；\n"
             "- 原文没有明确描写时，请给出与时代/身份/气质一致、可跨图复用的具体设计，不要写「原文未描写」「未知」；\n"
@@ -212,6 +225,10 @@ class PreprocessorAgent:
                 if temperature is not None
                 else params.temperature("preprocess")
             ),
+            # 完整小说/原文不能被 6000 token 的默认预算截断；
+            # 预算不足时宁可让模型端点明确报错，也不静默丢原文。
+            budget=max(self.agent.context_budget, sum(block.tokens for block in blocks) + 500),
+            max_tokens=8000,
         )
         if not isinstance(result.output, dict):
             raise AgentError("preprocess", "BAD_OUTPUT", "预处理输出不是 JSON 对象")
@@ -236,6 +253,7 @@ class PreprocessorAgent:
             task_id="preprocess:revise",
             output_mode="json",
             temperature=params.temperature("preprocess"),
+            max_tokens=8000,
         )
         if not isinstance(result.output, dict):
             raise AgentError("preprocess", "BAD_OUTPUT", "预处理修订输出不是 JSON 对象")
@@ -298,6 +316,9 @@ class ScreenwriterAgent:
             ContextBlock("PROFILE", "profile", profile.summary(), priority=2),
             ContextBlock("PARAMS", "params", _json(params.to_dict()), priority=2),
         ]
+        instruction = pov_instruction(params.pov)
+        if instruction:
+            blocks.append(ContextBlock("POV-CONTRACT", "constraints", instruction, priority=0))
         if previous_tail.strip():
             blocks.append(ContextBlock("PREVIOUS", "recent_text", previous_tail[-1600:], priority=2))
         if draft is not None:
@@ -321,7 +342,8 @@ class ScreenwriterAgent:
         task = (
             f"写第 {index} 章《{plan.title}》。\n"
             f"本章目标：{plan.goal}\n冲突：{plan.conflict}\n转折：{plan.turn}\n钩子：{plan.hook}\n"
-            "只写本章；遵守圣经与风格卡；正文末尾必须带 <<<META ... META>>> 元信息块。"
+            "只写本章；遵守圣经与风格卡；严格遵守 POV-CONTRACT 的叙述人称与视角，不得中途切换；"
+            "正文末尾必须带 <<<META ... META>>> 元信息块。"
         )
         result = self.agent.run(
             task,
@@ -352,7 +374,8 @@ class ScreenwriterAgent:
     ) -> ChapterDraft:
         task = (
             f"第 {index} 章《{plan.title}》被监督打回。只修改 FEEDBACK 标记的段落，"
-            "保留已通过部分，逐条回应问题；输出完整正文 + 元信息块。"
+            "保留已通过部分，逐条回应问题；重写时仍须严格遵守 POV-CONTRACT，不得改变原文叙述人称；"
+            "输出完整正文 + 元信息块。"
         )
         result = self.agent.run(
             task,
@@ -369,6 +392,211 @@ class ScreenwriterAgent:
             ),
         )
         return self._draft(result)
+
+    def annotate_vn_dialogues(
+        self,
+        bible: Bible,
+        script: dict[str, Any],
+        source_text: str,
+        *,
+        batch_size: int = 40,
+    ) -> dict[str, Any]:
+        """编剧逐句确认说话人并补 source；一次只输出台词归属表，不改演出。"""
+        value = json.loads(json.dumps(script, ensure_ascii=False))
+        scenes = [scene for scene in (value.get("scenes") or []) if isinstance(scene, dict)]
+        entries: list[dict[str, Any]] = []
+        excerpts: dict[str, str] = {}
+        for scene in scenes:
+            sid = str(scene.get("id") or "")
+            excerpts[sid] = str(scene.get("source_excerpt") or "")
+            for index, step in enumerate(scene.get("steps") or [], 1):
+                if not isinstance(step, Mapping) or step.get("type") != "dialogue":
+                    continue
+                entries.append(
+                    {
+                        "scene_id": sid,
+                        "step_index": index,
+                        "text": str(step.get("text") or ""),
+                        "current_speaker": str(step.get("speaker") or ""),
+                        "current_source": str(step.get("source") or ""),
+                    }
+                )
+        if not entries:
+            return value
+        mapping: dict[tuple[str, int], Mapping[str, Any]] = {}
+        for start in range(0, len(entries), max(1, batch_size)):
+            batch = entries[start : start + max(1, batch_size)]
+            scene_ids = {str(item["scene_id"]) for item in batch}
+            source_excerpt = "\n\n".join(
+                f"【{sid}】\n{excerpts.get(sid) or source_text}"
+                for sid in sorted(scene_ids)
+            )
+            blocks = [
+                ContextBlock("BIBLE", "bible", format_bible(bible, include_outline=False), priority=0),
+                ContextBlock("DIALOGUES", "vn_dialogues", _json(batch), priority=0),
+                ContextBlock("SOURCE-EXCERPTS", "chapter", source_excerpt, priority=0),
+            ]
+            result = self.agent.run(
+                "你是编剧。逐句确认 DIALOGUES 中每句台词由谁说，并补 source。"
+                "判定顺序：A. 原文有明显标注（某某说/问/答/喊/道、动作主语、明确指代）时，"
+                "严格按明显标注；B. 没有明显标注时，检查相邻台词是否一问一答或双人交替，"
+                "若前句 A、后句 B 形成轮换，则按轮换判断下一句；C. 仍无法确定时留空并标 uncertain=true，"
+                "不要仅凭性别、语气或想象硬猜。"
+                "可以开启思考模式在内部推演，但只输出一句简短 evidence，不输出思维链。"
+                "speaker 必须是圣经人物 ID；source 必须是 SOURCE-EXCERPTS 中"
+                "包含该台词与说话人归属的原文原句/原段，逐字引用；交替推断时"
+                "source 要带上前一句/后一句的相邻上下文，evidence 写明“按相邻对话交替推断”。"
+                "无法确定说话人时 speaker 留空并标 uncertain=true，不要猜；"
+                "不得改台词文字，不得改非 dialogue 步骤。输出 dialogues 数组，"
+                "scene_id/step_index 必须与输入一一对应。",
+                context_blocks=blocks,
+                task_id=f"vn:attribute:{start // max(1, batch_size) + 1}",
+                output_mode="json",
+                schema_override=DIALOGUE_MAP_SCHEMA,
+                temperature=0.2,
+                thinking="on",
+                budget=max(8000, sum(block.tokens for block in blocks) + 500),
+                max_tokens=6000,
+            )
+            output = result.output
+            if isinstance(output, Mapping):
+                for item in output.get("dialogues") or []:
+                    if not isinstance(item, Mapping) or item.get("uncertain"):
+                        continue
+                    try:
+                        step_index = int(item.get("step_index"))
+                    except (TypeError, ValueError):
+                        continue
+                    mapping[(str(item.get("scene_id") or ""), step_index)] = item
+        for scene in scenes:
+            sid = str(scene.get("id") or "")
+            for index, step in enumerate(scene.get("steps") or [], 1):
+                item = mapping.get((sid, index))
+                if not item or not isinstance(step, dict):
+                    continue
+                speaker = str(item.get("speaker") or "")
+                if speaker in value.get("characters", {}):
+                    step["speaker"] = speaker
+                source = str(item.get("source") or "").strip()
+                if source:
+                    step["source"] = source[:2000]
+                evidence = str(item.get("evidence") or "").strip()
+                if evidence:
+                    step["speaker_evidence"] = evidence[:300]
+        return value
+
+    def _log_revision_failure(
+        self, role: str, scene_id: str, round_no: int, exc: BaseException
+    ) -> None:
+        logger = getattr(self.agent, "logger", None)
+        if logger is None:
+            return
+        logger.log(
+            {
+                "event": "revision_error",
+                "role": role,
+                "task_id": f"vn_revise:{role}:{scene_id}:{round_no}",
+                "scene_id": scene_id,
+                "round": round_no,
+                "message": describe_exception(exc),
+            }
+        )
+
+    def revise_vn_scene(
+        self,
+        bible: Bible,
+        scene: Mapping[str, Any],
+        review: Review,
+        source_text: str,
+        *,
+        round_no: int = 1,
+        scene_id: str = "",
+    ) -> dict[str, Any] | None:
+        """按监督意见修订单个 VN 场景，重点补齐每句台词的 speaker/source。"""
+        blocks = [
+            ContextBlock("BIBLE", "bible", format_bible(bible, include_outline=False), priority=0),
+            ContextBlock("SCENE-SCRIPT", "vn_script", _json(dict(scene)), priority=0),
+            ContextBlock("REVIEW-ISSUES", "feedback", format_issues(review), priority=0),
+            ContextBlock(
+                "SOURCE-EXCERPT",
+                "chapter",
+                str(scene.get("source_excerpt") or source_text),
+                priority=0,
+            ),
+        ]
+        try:
+            result = self.agent.run(
+                "你是编剧。逐条阅读 REVIEW-ISSUES，修订本场景："
+                "1) 每句 dialogue 必须有 speaker 和 source；source 必须是 SOURCE-EXCERPT 中"
+                "包含该台词与说话人归属的原文原句/原段，逐字引用，不得改写；"
+                "有显式说话标注时严格按标注；无标注时按相邻台词的双方交替轮换推断；"
+                "2) 说话人必须由来源或轮换证据支持；无法确定说话人时改为 narration，不要硬猜；"
+                "3) 保留非对话步骤与剧情，不新增、删除或调换事件；"
+                "4) steps.type 仅用 narration/dialogue/show/hide/background/wait/bgm/sfx/end/"
+                "choice/jump；停顿用 wait，不要输出 pause/emote；background 步骤必须填写 asset；"
+                "5) 输出完整场景 JSON：scene_id、steps、staging；dialogue.source 必填。"
+                f"\n场景：{scene_id or scene.get('id')}；这是第 {round_no} 轮修订。",
+                context_blocks=blocks,
+                task_id=f"vn_revise:screenwrite:{scene_id or scene.get('id')}:{round_no}",
+                output_mode="json",
+                schema_override=SCENE_REVISION_SCHEMA,
+                temperature=max(0.3, float(self.agent.skill.temperature)),
+                budget=max(self.agent.context_budget, sum(block.tokens for block in blocks) + 500),
+            )
+        except AgentError as exc:
+            self._log_revision_failure("screenwrite", scene_id or str(scene.get("id") or ""), round_no, exc)
+            return None
+        except Exception as exc:  # noqa: BLE001 - 单场景模型失败不能中止整轮修订
+            self._log_revision_failure("screenwrite", scene_id or str(scene.get("id") or ""), round_no, exc)
+            return None
+        output = result.output
+        if not isinstance(output, dict) or not isinstance(output.get("steps"), list):
+            return None
+        return {
+            "steps": output["steps"],
+            "staging": output.get("staging") if isinstance(output.get("staging"), Mapping) else None,
+        }
+
+    def revise_vn_script(
+        self,
+        bible: Bible,
+        script: dict[str, Any],
+        review: Review,
+        source_text: str,
+        *,
+        round_no: int = 1,
+    ) -> dict[str, Any]:
+        value = json.loads(json.dumps(script, ensure_ascii=False))
+        for scene in value.get("scenes") or []:
+            if not isinstance(scene, dict):
+                continue
+            scene_json = json.dumps(scene, ensure_ascii=False)
+            scene_id = str(scene.get("id") or "")
+            relevant = []
+            for issue in review.issues:
+                haystack = f"{issue.quote} {issue.evidence} {issue.fix}"
+                if (issue.quote and issue.quote in scene_json) or (
+                    scene_id and scene_id in haystack
+                ):
+                    relevant.append(issue)
+            if not relevant:
+                continue
+            scene_review = Review(
+                artifact_id=review.artifact_id,
+                verdict=review.verdict,
+                score=review.score,
+                issues=relevant,
+                summary=review.summary,
+            )
+            revised = self.revise_vn_scene(
+                bible, scene, scene_review, source_text,
+                round_no=round_no, scene_id=str(scene.get("id") or ""),
+            )
+            if revised:
+                scene["steps"] = normalize_steps(revised["steps"])
+                if revised.get("staging"):
+                    scene["staging"] = revised["staging"]
+        return normalize_script(value)
 
     @staticmethod
     def _draft(result: Any) -> ChapterDraft:
@@ -407,6 +635,8 @@ class SupervisorAgent:
         blocks: Iterable[ContextBlock],
         task_id: str,
         temperature: float = 0.1,
+        budget: int | None = None,
+        max_tokens: int | None = None,
     ) -> Review:
         result = self.agent.run(
             task,
@@ -414,6 +644,8 @@ class SupervisorAgent:
             task_id=task_id,
             output_mode="json",
             temperature=temperature,
+            budget=budget,
+            max_tokens=max_tokens,
         )
         if not isinstance(result.output, dict):
             raise AgentError("supervise", "BAD_OUTPUT", "监督输出不是 JSON 对象")
@@ -451,6 +683,7 @@ class SupervisorAgent:
         *,
         round_no: int = 1,
         previous_review: Review | None = None,
+        pov: str = "",
     ) -> Review:
         blocks = [
             ContextBlock("BIBLE", "bible", format_bible(bible, include_outline=True), priority=0),
@@ -458,6 +691,9 @@ class SupervisorAgent:
             ContextBlock("CHAPTER-TEXT", "chapter", draft.text, priority=0),
             ContextBlock("CHAPTER-META", "meta", _json(draft.meta), priority=1),
         ]
+        instruction = pov_instruction(pov)
+        if instruction:
+            blocks.append(ContextBlock("POV-CONTRACT", "constraints", instruction, priority=0))
         if previous_review is not None:
             blocks.append(
                 ContextBlock("PREVIOUS-ISSUES", "feedback", format_issues(previous_review), priority=0)
@@ -468,6 +704,8 @@ class SupervisorAgent:
                 f"审查第 {round_no} 轮《{plan.title}》草稿。"
                 "检查人物/设定/连续性/风格/格式；每条问题必须引用原文与规则 ID；"
                 "若 CHAPTER-META 含 world_updates，逐条判断是否与圣经兼容；"
+                "若提供 POV-CONTRACT，必须检查叙述人称与视角是否一致；"
+                "第一人称原文不得续写成第三人称，第三人称原文不得续写成第一人称；"
                 "通过即视为批准，不通过则在 issues 中打回。"
                 "若为复审，逐条核对上一轮问题是否解决，并检查是否引入新问题。"
             ),
@@ -493,13 +731,35 @@ class SupervisorAgent:
         script: dict[str, Any],
         source_text: str = "",
     ) -> Review:
+        sources: list[str] = []
+        for scene in script.get("scenes") or []:
+            if not isinstance(scene, Mapping):
+                continue
+            sid = str(scene.get("id") or "?")
+            for index, step in enumerate(scene.get("steps") or [], 1):
+                if not isinstance(step, Mapping) or step.get("type") != "dialogue":
+                    continue
+                sources.append(
+                    f"[{sid}#{index}] speaker={step.get('speaker') or '?'} "
+                    f"text={step.get('text') or ''} || source={step.get('source') or '（缺失）'}"
+                    f" || evidence={step.get('speaker_evidence') or ''}"
+                )
         blocks = [
             ContextBlock("BIBLE", "bible", format_bible(bible, include_outline=True), priority=0),
             ContextBlock("VN-SCRIPT", "vn_script", _json(script), priority=0),
         ]
         if source_text.strip():
             blocks.append(
-                ContextBlock("SOURCE-NOVEL", "chapter", source_text[:12000], priority=1)
+                ContextBlock("SOURCE-NOVEL", "chapter", source_text, priority=0)
+            )
+        if sources:
+            blocks.append(
+                ContextBlock(
+                    "DIALOGUE-SOURCES",
+                    "vn_sources",
+                    "\n".join(sources),
+                    priority=0,
+                )
             )
         return self._review(
             artifact_id="vn_script",
@@ -509,13 +769,22 @@ class SupervisorAgent:
                 "允许为演出拆分节奏、补调度与旁白，但不得新增改变主线的信息。"
                 "2) 展示文本只能有 narration/dialogue；dialogue 的 speaker 必须对应圣经人物 ID；"
                 "标记为心声的心理描写必须是 narration + mode=thought + 有效 speaker，且立绘给对应人物，不能给错人；无法绑定人物的内心描写应降级为普通旁白。"
-                "3) 每条 dialogue 与 thought 必须有对应人物立绘提示（show 或播放器自动立绘，position 合法），"
+                "3) **每句 dialogue 都必须有 source，并由监督核对**：source 必须是 SOURCE-NOVEL 中"
+                "包含该台词与说话人归属的原句/原段，逐字引用；有显式说话标注时优先按标注；"
+                "无标注时，若相邻台词形成双人交替轮换，source 带相邻上下文且 evidence 说明"
+                "“按相邻对话交替推断”，可按轮换关系核对通过；source 缺失、来源改写、"
+                "或既无标注也无轮换证据时判 blocker/revise。每句都要检查，不能抽样。"
+                "DIALOGUE-SOURCES 是脚本声称的来源清单，用来逐句对照。"
+                "4) 每条 dialogue 与 thought 必须有对应人物立绘提示（show 或播放器自动立绘，position 合法），"
                 "不能出现说话/思考却没有立绘、或立绘与说话人不一致。"
-                "4) 背景复用：staging.location 相同必须使用同一个 background 资源；"
+                "5) 背景复用：staging.location 相同必须使用同一个 background 资源；"
                 "不得为每个场景、每个 beat 或每种情绪生成背景差分；只有地点变化才换背景，时间/天气变化默认复用同一背景。"
-                "5) 台词是否符合人物说话方式；是否有 HTML/外链/资源缺失。"
+                "6) 台词是否符合人物说话方式；旁白是否沿用原文叙述人称（第一人称原文保留「我」）；"
+                "是否有 HTML/外链/资源缺失。"
                 "每条问题必须引用脚本片段、人物 ID 或场景 ID；通过即视为批准改编。"
             ),
             blocks=blocks,
             task_id="vn_script_review",
+            budget=max(9000, sum(block.tokens for block in blocks) + 500),
+            max_tokens=6000,
         )

@@ -30,6 +30,74 @@ POSITIONS = {"left", "center", "right"}
 NARRATION_MODES = {"normal", "thought"}
 ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,80}$")
 
+# 监督打回后，编剧/导演按“场景”修订；这里只约束其输出外壳，
+# 具体 steps 的结构由 validate_script 做最终校验。
+SCENE_REVISION_SCHEMA = {
+    "type": "object",
+    "required": ["scene_id", "steps"],
+    "properties": {
+        "scene_id": {"type": "string"},
+        "steps": {"type": "array", "minItems": 1, "items": {"type": "object"}},
+        "staging": {"type": "object"},
+    },
+}
+
+DIALOGUE_MAP_SCHEMA = {
+    "type": "object",
+    "required": ["dialogues"],
+    "properties": {
+        "dialogues": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "required": ["scene_id", "step_index", "speaker", "source"],
+                "properties": {
+                    "scene_id": {"type": "string"},
+                    "step_index": {"type": "integer", "minimum": 1},
+                    "speaker": {"type": "string"},
+                    "source": {"type": "string"},
+                    "evidence": {"type": "string"},
+                    "uncertain": {"type": "boolean"},
+                },
+            },
+        }
+    },
+}
+
+_SOURCE_PREFIX_RE = re.compile(r"^原文(?:第[^：:\n]{1,20}段)?[：:]\s*")
+_SOURCE_NORMALIZE_RE = re.compile(r"[\s“”\"'「」『』（）()【】\[\]，。！？!?、；：:,.…—\-]+")
+
+
+def normalize_source_text(value: Any) -> str:
+    return _SOURCE_NORMALIZE_RE.sub("", str(value or ""))
+
+
+def source_payload(value: Any) -> str:
+    """去掉“原文第N段：”一类引用前缀，保留可核对的原文片段。"""
+    return _SOURCE_PREFIX_RE.sub("", str(value or "").strip())
+
+
+def source_problems(script: Mapping[str, Any], source_text: str = "") -> list[str]:
+    """每句 dialogue 必须有 source，且 source 必须能在原文中找到。"""
+    problems: list[str] = []
+    original = normalize_source_text(source_text)
+    for scene in script.get("scenes") or []:
+        if not isinstance(scene, Mapping):
+            continue
+        sid = _text(scene.get("id")) or "?"
+        for index, step in enumerate(scene.get("steps") or [], 1):
+            if not isinstance(step, Mapping) or step.get("type") != "dialogue":
+                continue
+            source = str(step.get("source") or "").strip()
+            if not source:
+                problems.append(f"场景 {sid} 第 {index} 步 对话缺少来源 source")
+                continue
+            if source_text and normalize_source_text(source_payload(source)) not in original:
+                problems.append(
+                    f"场景 {sid} 第 {index} 步 来源不在原文中：{source[:80]}"
+                )
+    return problems
+
 
 class VNError(ValueError):
     pass
@@ -48,6 +116,88 @@ def empty_script(title: str = "未命名视觉小说", author: str = "星辰织�
     }
 
 
+def normalize_steps(steps: Any) -> list[dict[str, Any]]:
+    """把 LLM 修订常见的近义步骤收敛到播放器支持的 step 类型。
+
+    修订模型偶尔会输出 pause/emote 等演出词；直接保存会让最终结构校验
+    在整部脚本末尾失败。这里做无损别名映射，无法安全映射的步骤丢弃。
+    """
+    if not isinstance(steps, list):
+        return []
+    normalized: list[dict[str, Any]] = []
+    for raw in steps:
+        if not isinstance(raw, Mapping):
+            continue
+        step = dict(raw)
+        kind = str(step.get("type") or "").strip().lower()
+        if kind == "pause":
+            kind = "wait"
+            try:
+                ms = int(step.get("ms") or step.get("duration") or 500)
+            except (TypeError, ValueError):
+                ms = 500
+            step["ms"] = max(0, min(10000, ms))
+        elif kind in {"emote", "expression", "portrait"}:
+            character = str(step.get("character") or step.get("speaker") or "").strip()
+            if not character:
+                continue
+            kind = "show"
+            step["character"] = character
+            step.pop("speaker", None)
+        elif kind in {"fade", "transition"}:
+            kind = "wait"
+            try:
+                ms = int(step.get("ms") or 500)
+            except (TypeError, ValueError):
+                ms = 500
+            step["ms"] = max(0, min(10000, ms))
+        elif kind == "music":
+            kind = "bgm"
+        elif kind == "sound":
+            kind = "sfx"
+        elif kind in {"text", "aside"}:
+            kind = "narration" if str(step.get("text") or "").strip() else ""
+        elif kind == "background":
+            if not step.get("asset"):
+                step["asset"] = step.get("background") or ""
+        if kind not in STEP_TYPES:
+            continue
+        step["type"] = kind
+        normalized.append(step)
+    return normalized
+
+
+def normalize_script(script: Any) -> Any:
+    """归一化整个脚本，并从场景背景补齐空的 background.asset。
+
+    LLM 修订偶尔只给 scene.background 或 staging.background，却同时留下
+    一个空的 background 步骤；播放器应按同一场景背景播放，不能因此让整部
+    脚本在最终结构校验失败。没有可用背景的空步骤直接移除。
+    """
+    if not isinstance(script, dict):
+        return script
+    for scene in script.get("scenes") or []:
+        if not isinstance(scene, dict):
+            continue
+        staging = scene.get("staging") if isinstance(scene.get("staging"), Mapping) else {}
+        fallback = str(
+            scene.get("background")
+            or staging.get("background")
+            or staging.get("asset")
+            or ""
+        ).strip()
+        steps: list[dict[str, Any]] = []
+        for step in normalize_steps(scene.get("steps")):
+            if step.get("type") == "background":
+                asset = str(step.get("asset") or "").strip() or fallback
+                if not asset:
+                    continue
+                step["asset"] = asset
+            steps.append(step)
+        scene["steps"] = steps
+    return script
+
+
 def make_step(kind: str, **fields: Any) -> dict[str, Any]:
     kind = str(kind or "").strip()
     if kind not in STEP_TYPES:
@@ -59,7 +209,7 @@ def make_step(kind: str, **fields: Any) -> dict[str, Any]:
     return step
 
 
-def validate_script(script: Any) -> list[str]:
+def validate_script(script: Any, *, require_sources: bool = False, source_text: str = "") -> list[str]:
     errors: list[str] = []
     if not isinstance(script, Mapping):
         return ["脚本必须是 JSON 对象"]
@@ -184,6 +334,8 @@ def validate_script(script: Any) -> list[str]:
             elif kind == "background":
                 if not _text(step.get("asset")):
                     errors.append(f"{prefix} background 缺少 asset")
+    if require_sources and isinstance(script, Mapping):
+        errors.extend(source_problems(script, source_text))
     return errors
 
 
@@ -215,6 +367,7 @@ def script_stats(script: Mapping[str, Any]) -> dict[str, Any]:
     scenes = list(script.get("scenes") or [])
     steps = [step for scene in scenes for step in scene.get("steps", []) if isinstance(step, dict)]
     dialogue = [step for step in steps if step.get("type") == "dialogue"]
+    sourced = [step for step in dialogue if str(step.get("source") or "").strip()]
     narration = [step for step in steps if step.get("type") == "narration"]
     thoughts = [
         step
@@ -231,6 +384,8 @@ def script_stats(script: Mapping[str, Any]) -> dict[str, Any]:
         "scenes": len(scenes),
         "steps": len(steps),
         "dialogue": len(dialogue),
+        "sourced_dialogue": len(sourced),
+        "unsourced_dialogue": len(dialogue) - len(sourced),
         "narration": len(narration),
         "thoughts": len(thoughts),
         "backgrounds": len(backgrounds),

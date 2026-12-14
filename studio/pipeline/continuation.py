@@ -17,8 +17,8 @@ from studio.memory.project import Project
 from studio.params import ProjectParams
 from studio.pipeline.cancel import PipelineCancelled
 from studio.pipeline.quality import build_quality, render_quality_markdown
+from studio.pov import detect_pov, pov_label, pov_mismatch
 from studio.skills_loader import Skill, load_all_skills
-from studio.validators.rules import is_blocking, validate_chapter_text
 
 
 class ContinuationError(RuntimeError):
@@ -37,15 +37,16 @@ def fingerprint(text: str) -> dict[str, Any]:
     paragraphs = [item.strip() for item in re.split(r"\n\s*\n", value) if item.strip()]
     sentences = [item for item in re.split(r"[。！？!?…]+", value) if item.strip()]
     dialogue_chars = sum(len(match) for match in re.findall(r"[“\"]([^”\"]*)[”\"]", value))
-    first_person = value.count("我")
-    third_person = value.count("他") + value.count("她")
+    pov = detect_pov(value)
     return {
         "chars": len(value),
         "paragraphs": len(paragraphs),
         "sentences": len(sentences),
         "avg_sentence": round(len(value) / max(1, len(sentences)), 1),
         "dialogue_ratio": round(dialogue_chars / max(1, len(value)), 3),
-        "pov": "first" if first_person > third_person else "third",
+        "pov": pov["pov"],
+        "pov_confidence": pov["confidence"],
+        "pov_counts": pov["counts"],
         "last_line": next((line.strip() for line in reversed(value.splitlines()) if line.strip()), ""),
         "last_paragraph": paragraphs[-1] if paragraphs else "",
         "sha256": text_hash(value),
@@ -59,9 +60,12 @@ def _contract(analysis: dict[str, Any]) -> dict[str, Any]:
         "original_sha256": analysis["sha256"],
         "original_chars": analysis["chars"],
         "pov": analysis["pov"],
+        "pov_confidence": analysis.get("pov_confidence", ""),
         "rules": [
             "原文必须逐字保留，不得改写、删节或重新解释已确定事实",
-            "续写不得改变 POV 与时态，除非用户在续写方向中明确要求",
+            f"续写必须沿用原文的{pov_label(analysis['pov'])}叙述（{analysis['pov']}）；"
+            "第一人称原文不得续写成第三人称，第三人称原文不得续写成第一人称",
+            "对话内人物的自称/他称不算叙述视角；叙述层不得中途切换人称",
             "不得使用“前文提要”“回顾”等元叙述",
             "不得让已死亡人物无解释复活",
             "未解线索优先回收；新增线索必须可追踪",
@@ -160,7 +164,8 @@ class ContinuationPipeline:
             "continuation/contract.md",
             "# 续写契约\n\n"
             f"- 原文：{analysis['chars']} 字，SHA-256 `{analysis['sha256']}`\n"
-            f"- POV：{analysis['pov']}；对话占比：{analysis['dialogue_ratio']}\n"
+            f"- POV：{pov_label(analysis['pov'])}（{analysis['pov']}，置信度 {analysis.get('pov_confidence', '—')}）；"
+            f"对话占比：{analysis['dialogue_ratio']}\n"
             f"- 最后一句：{analysis['last_line']}\n\n"
             "## 不可违背\n\n"
             + "\n".join(f"- {item}" for item in _contract(analysis)["rules"])
@@ -185,13 +190,29 @@ class ContinuationPipeline:
 
     def _mock_continuation(self, index: int) -> str:
         last = self.analysis.get("last_paragraph") or self.analysis.get("last_line") or ""
-        seeds = [
-            "雨声没有停。那件被留在身后的事，像一枚没有拔出的钉子，隔着皮肉继续往里走。",
-            "他没有回头。街口的灯在雨里晃了一下，照出一段很短的路，也照出前面等着他的人。",
-            "旧剑在鞘里轻轻响了一声。不是风，也不是错觉。",
-        ]
+        pov = str(self.analysis.get("pov") or "third")
+        if pov == "first":
+            seeds = [
+                "雨声没有停。我没有回头。那件被留在身后的事，像一枚没有拔出的钉子，隔着皮肉继续往里走。",
+                "我没有回头。街口的灯在雨里晃了一下，照出一段很短的路，也照出前面等着我的人。",
+                "旧剑在鞘里轻轻响了一声。我知道，不是风，也不是错觉。",
+            ]
+            direction = f"我知道，{self.direction}。" if self.direction else "我知道，故事还没有结束。"
+        elif pov == "second":
+            seeds = [
+                "雨声没有停。你没有回头。那件被留在身后的事，像一枚没有拔出的钉子，隔着皮肉继续往里走。",
+                "你没有回头。街口的灯在雨里晃了一下，照出一段很短的路，也照出前面等着你的人。",
+                "旧剑在鞘里轻轻响了一声。你知道，不是风，也不是错觉。",
+            ]
+            direction = f"你知道，{self.direction}。" if self.direction else "你知道，故事还没有结束。"
+        else:
+            seeds = [
+                "雨声没有停。那件被留在身后的事，像一枚没有拔出的钉子，隔着皮肉继续往里走。",
+                "他没有回头。街口的灯在雨里晃了一下，照出一段很短的路，也照出前面等着他的人。",
+                "旧剑在鞘里轻轻响了一声。不是风，也不是错觉。",
+            ]
+            direction = f"他知道，{self.direction}。" if self.direction else "他知道，故事还没有结束。"
         seed = seeds[(index - 1) % len(seeds)]
-        direction = f"他知道，{self.direction}。" if self.direction else "他知道，故事还没有结束。"
         return (
             f"{last}\n\n{seed}\n\n{direction}\n\n"
             "远处的铜锣又响了一次，这一次比上一次更近。"
@@ -203,6 +224,12 @@ class ContinuationPipeline:
         for index in range(1, max(1, min(2, self.params.chapters)) + 1):
             self.project.update_stage(f"continue_{index:02d}", "running")
             text = self._mock_continuation(index)
+            problem = pov_mismatch(text, str(self.analysis.get("pov") or ""))
+            if not problem.get("ok"):
+                raise ContinuationError(
+                    "POV_MISMATCH",
+                    f"Mock 续写第 {index} 段偏离原文视角：{problem.get('message')}",
+                )
             self.project.write_text(
                 f"continuation/chapter_{index:02d}.md",
                 f"## 续写 {index}\n\n{text.strip()}\n",
@@ -276,19 +303,78 @@ class ContinuationPipeline:
     def _review_chapter(self, *, stage: str, plan: ChapterPlan, draft: ChapterDraft, round_no: int, previous_review: Review | None = None) -> Review:
         try:
             return self.supervisor.review_chapter(
-                self.bible, plan, draft, round_no=round_no, previous_review=previous_review
+                self.bible, plan, draft, round_no=round_no, previous_review=previous_review,
+                pov=str(self.analysis.get("pov") or ""),
             )
         except AgentError:
             self._emit(stage, "监督输出格式异常，重试一次")
             return self.supervisor.review_chapter(
-                self.bible, plan, draft, round_no=round_no, previous_review=previous_review
+                self.bible, plan, draft, round_no=round_no, previous_review=previous_review,
+                pov=str(self.analysis.get("pov") or ""),
             )
+
+    def _pov_review(self, plan: ChapterPlan, draft: ChapterDraft) -> Review | None:
+        problem = pov_mismatch(draft.text, str(self.analysis.get("pov") or ""))
+        if problem.get("ok"):
+            return None
+        issue = Issue(
+            id="POV-001",
+            severity="blocker",
+            category="pov",
+            quote=str(problem.get("quote") or ""),
+            rule_id="POV-CONTRACT",
+            evidence=str(problem.get("message") or "续写叙述人称与原文不一致"),
+            fix=str(problem.get("fix") or "改为原文的叙述人称与视角"),
+        )
+        return _local_review(plan.id, [issue])
+
+    def _guard_pov(self, *, stage: str, index: int, plan: ChapterPlan, draft: ChapterDraft, rounds: int, state: dict[str, Any], previous_tail: str) -> tuple[ChapterDraft, int]:
+        for _attempt in range(2):
+            review = self._pov_review(plan, draft)
+            if review is None:
+                break
+            rounds += 1
+            self.project.save_rejected(index, plan.id, rounds, draft.text)
+            self.project.save_review(plan.id, review, round_no=rounds)
+            self.reviews.append({"artifact_id": plan.id, "round": rounds, "review": review})
+            self.project.record_decision(
+                "pov_mismatch",
+                {
+                    "chapter": plan.id,
+                    "expected": str(self.analysis.get("pov") or ""),
+                    "message": review.issues[0].evidence if review.issues else "",
+                    "round": rounds,
+                },
+            )
+            self._emit(stage, "续写人称/视角偏离原文，正在定向重写")
+            try:
+                draft = self._revise_draft(
+                    stage=stage, index=index, plan=plan, draft=draft, review=review,
+                    state=state, previous_tail=previous_tail,
+                )
+            except AgentError as exc:
+                detail = f"续写第 {index} 章的人称重写失败：{exc}"
+                self.project.update_stage(stage, "failed", message=detail)
+                self.project.set_status("failed")
+                raise ContinuationError("POV_REWRITE_FAILED", detail) from exc
+        remaining = self._pov_review(plan, draft)
+        if remaining is not None:
+            message = remaining.issues[0].evidence if remaining.issues else "续写叙述人称与原文不一致"
+            detail = f"续写第 {index} 章仍不符合原文的{pov_label(str(self.analysis.get('pov') or ''))}视角：{message}"
+            self.project.update_stage(stage, "failed", message=detail)
+            self.project.set_status("failed")
+            raise ContinuationError("POV_MISMATCH", detail)
+        return draft, rounds
 
     def _run_live(self) -> ContinuationResult:
         original = self._original()
+        pov_value = str(self.params.pov or self.analysis.get("pov") or "third")
+        pov_name = pov_label(pov_value)
         brief = (
             "这是一篇未完成的小说。请只做续写准备，不改写原文。\n\n"
             f"【原文开始】\n{original}\n【原文结束】\n\n"
+            f"叙述人称与视角：原文是{pov_name}（{pov_value}）。续写必须沿用同一人称与视角，"
+            "不得把第一人称改成第三人称，也不得反向切换；对话内人物的自称/他称不算叙述视角。\n"
             f"续写方向：{self.direction or '自然延续，优先回收未解线索'}\n"
             f"目标续写章数：{self.params.chapters}。"
         )
@@ -322,6 +408,7 @@ class ContinuationPipeline:
             )
             plans = [plan]
         state = self.project.load_story_state()
+        state["pov"] = pov_value
         previous_tail = original[-1200:]
         for index, plan in enumerate(plans, 1):
             stage = f"continue_{index:02d}"
@@ -330,7 +417,10 @@ class ContinuationPipeline:
             draft = self._write_draft(
                 stage=stage, index=index, plan=plan, state=state, previous_tail=previous_tail
             )
-            rounds = 1
+            draft, rounds = self._guard_pov(
+                stage=stage, index=index, plan=plan, draft=draft, rounds=1,
+                state=state, previous_tail=previous_tail,
+            )
             review = self._review_chapter(stage=stage, plan=plan, draft=draft, round_no=1)
             self.reviews.append({"artifact_id": plan.id, "round": 1, "review": review})
             while review.verdict != "pass" and rounds <= self.max_revision_rounds:
@@ -340,6 +430,10 @@ class ContinuationPipeline:
                     state=state, previous_tail=previous_tail,
                 )
                 rounds += 1
+                draft, rounds = self._guard_pov(
+                    stage=stage, index=index, plan=plan, draft=draft, rounds=rounds,
+                    state=state, previous_tail=previous_tail,
+                )
                 review = self._review_chapter(
                     stage=stage, plan=plan, draft=draft, round_no=rounds, previous_review=review
                 )
@@ -357,42 +451,36 @@ class ContinuationPipeline:
                         stage=stage, index=index, plan=plan, state=state,
                         previous_tail=previous_tail, force_temperature=0.7,
                     )
+                except AgentError:
+                    pass
+                else:
                     rounds += 1
+                    draft, rounds = self._guard_pov(
+                        stage=stage, index=index, plan=plan, draft=draft, rounds=rounds,
+                        state=state, previous_tail=previous_tail,
+                    )
                     review = self._review_chapter(
                         stage=stage, plan=plan, draft=draft, round_no=rounds, previous_review=review
                     )
                     self.reviews.append({"artifact_id": plan.id, "round": rounds, "review": review})
-                except AgentError:
-                    pass
 
             if review.verdict != "pass":
-                if self.accept_warnings:
-                    # 续写优先交付完整成稿：低温度下监督可能持续给出 blocker，
-                    # 这里保留全部问题并把项目标记为 needs_user，而不是让任务失败。
-                    blockers = [
-                        issue.id for issue in review.issues if issue.severity == "blocker"
-                    ]
-                    self.project.record_decision(
-                        "accept_warnings",
-                        {
-                            "stage": stage,
-                            "artifact_id": plan.id,
-                            "score": review.score,
-                            "issues": [issue.id for issue in review.issues],
-                            "blockers": blockers,
-                            "strict": False,
-                        },
-                    )
-                    self._emit(
-                        stage,
-                        f"接受 {len(review.issues)} 条审查问题（含 {len(blockers)} 条阻断）继续；质量标记 needs_user",
-                    )
-                else:
-                    raise ContinuationError(
-                        "REVISION_FAILED",
-                        f"续写第 {index} 章在 {self.max_revision_rounds} 轮内仍未通过："
-                        + format_issues(review),
-                    )
+                # 监督只给意见，不决定项目失败；继续合并成稿，最终由用户接受/重来/停止。
+                blockers = [issue.id for issue in review.issues if issue.severity == "blocker"]
+                self.project.record_decision(
+                    "supervisor_advisory",
+                    {
+                        "stage": stage,
+                        "artifact_id": plan.id,
+                        "score": review.score,
+                        "issues": [issue.id for issue in review.issues],
+                        "blockers": blockers,
+                    },
+                )
+                self._emit(
+                    stage,
+                    f"保留 {len(review.issues)} 条审查意见（含 {len(blockers)} 条阻断）继续成稿",
+                )
             self.project.write_text(
                 f"continuation/chapter_{index:02d}.md",
                 f"## 续写 {index} {plan.title}\n\n{draft.text.strip()}\n",
@@ -445,21 +533,25 @@ class ContinuationPipeline:
         quality["stats"]["original_chars"] = self.analysis["chars"]
         quality["stats"]["continuation_chars"] = len(merged) - self.analysis["chars"]
         quality["original_sha256"] = self.analysis["sha256"]
+        quality["pov"] = self.analysis["pov"]
+        quality["pov_label"] = pov_label(self.analysis["pov"])
         quality["summary"] = (
-            f"原文 {self.analysis['chars']} 字逐字保留；续写 {len(self.chapters)} 章；"
+            f"原文 {self.analysis['chars']} 字逐字保留；续写 {len(self.chapters)} 章，"
+            f"保持{pov_label(self.analysis['pov'])}视角；"
             + str(quality.get("summary") or "")
         )
         self.project.save_quality(quality, render_quality_markdown(quality))
         self.project.update_stage("quality", "done", message="续写质量报告已生成")
-        self.project.set_status("done")
-        self._emit("quality", f"续写完成：{quality.get('score')} 分")
+        final_status = "done" if quality.get("verdict") == "pass" else "needs_user"
+        self.project.set_status(final_status)
+        self._emit("quality", f"续写完成：{quality.get('score')} 分；状态：{final_status}")
         return ContinuationResult(
             project=self.project,
             bible=bible,
             chapters=self.chapters,
             quality=quality,
             analysis=self.analysis,
-            status="done",
+            status=final_status,
         )
 
     def run(self) -> ContinuationResult:
@@ -467,7 +559,16 @@ class ContinuationPipeline:
         self.project.set_status("running")
         self.project.update_stage("intake", "done", message="原文已冻结")
         self.analyze()
-        self._emit("continue_analyze", f"原文 {self.analysis['chars']} 字，已建立续写契约")
+        # 续写的叙述人称必须由原文决定，不能被项目默认的 third 覆盖。
+        self.params.pov = str(self.analysis.get("pov") or "third")
+        params_data = self.project.data.get("params")
+        if isinstance(params_data, dict) and params_data.get("pov") != self.params.pov:
+            params_data["pov"] = self.params.pov
+            self.project.save()
+        self._emit(
+            "continue_analyze",
+            f"原文 {self.analysis['chars']} 字，{pov_label(self.params.pov)}视角，已建立续写契约",
+        )
         try:
             if type(self.backend).__name__ == "MockBackend":
                 return self._run_mock()

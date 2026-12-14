@@ -127,6 +127,7 @@ class WishPipeline:
         )
         self.reviews: list[dict[str, Any]] = []
         self.chapters: list[dict[str, Any]] = []
+        self.supervisor_issues: list[dict[str, Any]] = []
 
     def _check_cancel(self, stage: str) -> None:
         if self.cancel_event is not None and self.cancel_event.is_set():
@@ -181,24 +182,15 @@ class WishPipeline:
         return value
 
     def _needs_user(self, *, stage: str, message: str, review: Review | None = None) -> None:
-        self.project.record_decision(
-            "needs_user",
-            {
-                "stage": stage,
-                "message": message,
-                "review": review.to_dict() if review is not None else None,
-            },
-        )
-        self._save_quality(status="needs_user")
-        self.project.update_stage(stage, "needs_user", message=message)
-        self.project.set_status("needs_user")
-        self._emit(stage, message)
-        raise PipelineError(
-            str(self.project.data.get("id")),
-            stage,
-            message,
-            review=review,
-        )
+        """监督意见记录为待用户决定；不中止写作，也不替用户宣告失败。"""
+        record = {
+            "stage": stage,
+            "message": message,
+            "review": review.to_dict() if review is not None else None,
+        }
+        self.supervisor_issues.append(record)
+        self.project.record_decision("supervisor_advisory", record)
+        self._emit(stage, message + "；继续完成文稿，交由用户决定")
 
     def run(
         self,
@@ -487,7 +479,7 @@ class WishPipeline:
                         )
 
                 review = self.supervisor.review_chapter(
-                    self.bible, plan, draft, round_no=1
+                    self.bible, plan, draft, round_no=1, pov=params.pov
                 )
                 self._record(plan.id, review, 1)
                 while review.verdict != "pass" and rounds <= self.max_revision_rounds:
@@ -509,7 +501,8 @@ class WishPipeline:
                         self._record(plan.id, review, rounds)
                         continue
                     review = self.supervisor.review_chapter(
-                        self.bible, plan, draft, round_no=rounds, previous_review=review
+                        self.bible, plan, draft, round_no=rounds, previous_review=review,
+                        pov=params.pov,
                     )
                     self._record(plan.id, review, rounds)
 
@@ -604,16 +597,17 @@ class WishPipeline:
             # 5. 质量报告
             current_stage = "quality"
             self.project.update_stage("quality", "running")
-            quality = self._save_quality(status="done")
+            final_status = "needs_user" if self.supervisor_issues else "done"
+            quality = self._save_quality(status=final_status)
             self.project.update_stage("quality", "done", message=quality.get("summary", ""))
-            self.project.set_status("done")
-            self._emit("quality", f"质量报告已生成（{quality['score']} 分）")
+            self.project.set_status(final_status)
+            self._emit("quality", f"质量报告已生成（{quality['score']} 分）；状态：{final_status}")
             return PipelineResult(
                 project=self.project,
                 bible=self.bible,
                 chapters=self.chapters,
                 quality=quality,
-                status="done",
+                status=final_status,
             )
         except PipelineCancelled:
             self.project.update_stage(current_stage, "cancelled", message="用户取消")

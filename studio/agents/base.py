@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import time
 from dataclasses import dataclass, field
-from typing import Any, Sequence
+from typing import Any, Mapping, Sequence
 
 from studio.agents.prompts import (
     PromptFormatError,
@@ -21,6 +21,20 @@ from studio.memory.context import ContextBlock, ContextPackage, build_package
 from studio.schema import validate_schema
 from studio.skills_loader import Skill
 from studio.tools.registry import ToolError, ToolRegistry
+
+
+def describe_exception(exc: BaseException) -> str:
+    """把角色修订/模型调用异常压缩成可排障的一句话。"""
+    kind = type(exc).__name__
+    code = str(getattr(exc, "code", "") or "").strip()
+    status = getattr(exc, "status", None)
+    message = str(exc).strip() or "空响应"
+    meta = [kind]
+    if code:
+        meta.append(code)
+    if status:
+        meta.append(f"HTTP {status}")
+    return f"{' / '.join(meta)}：{message}"[:500]
 
 
 class AgentError(RuntimeError):
@@ -104,9 +118,12 @@ class SubAgent:
         temperature: float | None = None,
         max_tokens: int | None = None,
         budget: int | None = None,
+        schema_override: Mapping[str, Any] | None = None,
+        thinking: str | None = None,
     ) -> AgentResult:
         if output_mode not in {"json", "prose_meta"}:
             raise ValueError("output_mode 只能是 json 或 prose_meta")
+        output_schema = schema_override if schema_override is not None else self.skill.schema
 
         run_id = new_run_id(self.skill.name)
         package: ContextPackage = build_package(
@@ -125,6 +142,7 @@ class SubAgent:
             output_mode=output_mode,
             tools=tool_specs,
             max_tool_steps=self.max_tool_steps,
+            schema_override=schema_override,
         )
         if system_extra.strip():
             system += "\n\n" + system_extra.strip()
@@ -153,14 +171,17 @@ class SubAgent:
                     task_id=task_id,
                 )
             call_count += 1
-            result = self.backend.complete(
-                role=self.skill.name,
-                task_id=task_id,
-                messages=messages,
-                system=system,
-                temperature=effective_temperature,
-                max_tokens=effective_max_tokens,
-            )
+            call_kwargs = {
+                "role": self.skill.name,
+                "task_id": task_id,
+                "messages": messages,
+                "system": system,
+                "temperature": effective_temperature,
+                "max_tokens": effective_max_tokens,
+            }
+            if thinking is not None:
+                call_kwargs["thinking"] = thinking
+            result = self.backend.complete(**call_kwargs)
             self._cost()
             total_input += int(result.input_tokens or 0)
             total_output += int(result.output_tokens or 0)
@@ -271,7 +292,7 @@ class SubAgent:
                     )
                     continue
 
-                errors = validate_schema(output, self.skill.schema)
+                errors = validate_schema(output, output_schema)
                 if errors:
                     format_retries += 1
                     if format_retries > 2:
@@ -344,7 +365,7 @@ class SubAgent:
                 )
                 continue
 
-            errors = validate_schema(meta, self.skill.schema)
+            errors = validate_schema(meta, output_schema)
             if errors:
                 format_retries += 1
                 if format_retries > 2:

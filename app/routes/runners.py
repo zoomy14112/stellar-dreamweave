@@ -17,6 +17,8 @@ from studio.pipeline.text_mode import PipelineError, WishPipeline
 from studio.pipeline.vn_mode import VNMode
 from studio.tools.registry import build_registry
 
+_EXPECTED_PAUSES = {"needs_clarification", "needs_user"}
+
 
 def _profile(value: Any) -> Profile:
     name = str(value or "default").strip()
@@ -190,7 +192,7 @@ def runner_for(
                 if voice_mode != "off" and not voice_ready:
                     voice_mode = "off"
                 tier = str((options or {}).get("tier") or params.vn_tier or "preview")
-                result = VNMode(
+                mode = VNMode(
                     project,
                     backend,
                     settings=settings if not mock else None,
@@ -206,7 +208,20 @@ def runner_for(
                     on_event=publish_event,
                     secrets=secrets,
                     cancel_event=cancel_event,
-                ).run()
+                    await_confirmation=(kind == "vn"),
+                )
+                if kind == "vn_build" and (options or {}).get("resume_script"):
+                    result = mode.build_from_script(
+                        force_accept=bool((options or {}).get("force_accept"))
+                    )
+                else:
+                    result = mode.run()
+                if result.status == "awaiting_confirmation":
+                    return {
+                        "project_id": project_id,
+                        "status": result.status,
+                        "script": "vn/script.json",
+                    }
                 return {
                     "project_id": project_id,
                     "vn": result.build["index"],
@@ -219,7 +234,7 @@ def runner_for(
         except PipelineError:
             # needs_clarification / needs_user 是预期暂停，不是任务失败；
             # 保留项目状态，让前端展示澄清卡或用户决策。
-            if str(project.data.get("status") or "") in {"needs_clarification", "needs_user"}:
+            if str(project.data.get("status") or "") in _EXPECTED_PAUSES:
                 raise
             try:
                 project.record_error(kind, "任务在预期阶段中止")
@@ -227,6 +242,10 @@ def runner_for(
                 pass
             raise
         except Exception as exc:
+            # VN 的监督闸门会先写 needs_user 再抛 VNError；不能在这里
+            # 用 record_error 把预期暂停覆盖成 failed。
+            if str(project.data.get("status") or "") in _EXPECTED_PAUSES:
+                raise
             try:
                 project.record_error(kind, str(exc))
             except Exception:  # noqa: BLE001
