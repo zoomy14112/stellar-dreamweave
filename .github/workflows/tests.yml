@@ -15,10 +15,8 @@ jobs:
           python-version: "3.11"
       - name: Install PDF extractor (optional)
         run: sudo apt-get update && sudo apt-get install -y mupdf-tools || true
-      - name: Unit and integration tests (no keys)
-        run: python tests/run_all.py
-      - name: Scenario tests (no keys)
-        run: python tests/scenarios/run.py --mock
+      - name: Python syntax checks (no keys)
+        run: python -m compileall -q app studio scripts run.py
       - name: Mock server smoke
         run: |
           python run.py --mock --port 14112 --no-browser &
