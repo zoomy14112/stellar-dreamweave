@@ -155,6 +155,7 @@ MOCK_BIBLE: dict[str, Any] = {
             "id": "CH-001",
             "name": "沈砚",
             "role": "protagonist",
+            "gender": "男",
             "age": "二十七",
             "appearance": {
                 "hair": "黑发束冠",
@@ -186,6 +187,7 @@ MOCK_BIBLE: dict[str, Any] = {
             "id": "CH-002",
             "name": "阿棠",
             "role": "supporting",
+            "gender": "女",
             "age": "三十",
             "appearance": {
                 "hair": "松松挽起",
@@ -217,6 +219,7 @@ MOCK_BIBLE: dict[str, Any] = {
             "id": "CH-003",
             "name": "裴照",
             "role": "antagonist",
+            "gender": "男",
             "age": "三十五",
             "appearance": {
                 "hair": "一丝不乱",

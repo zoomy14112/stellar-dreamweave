@@ -39,6 +39,8 @@
 - 单场景编剧/导演修订遇到模型空响应只记录 `revision_error` 日志并保留该场景，不再让整轮修订抛出 `vn_revision_error`。
 - 修订输出中的 `pause` / `emote` 会收敛为播放器支持的 `wait` / `show`，最终结构校验前再次统一，避免整部脚本因未知步骤类型失败。
 - 空的 `background.asset` 会用同一场景的 `scene.background` / `staging.background` 补齐；没有背景可补的空 background 步骤直接移除，构建前再归一化一次。
+- 非最终场景的 `end` 会移除，只在最后一个场景保留唯一的 `end`；否则播放器会在中途显示“故事读完了”。
+- 结构校验前统一修复修订残留：空文本从 source 回填；未知 speaker 的台词降级为旁白；未知人物的 show/hide 移除。
 - 每轮审核写入 `vn/reviews/round_XX.json` 与 `review/issues.jsonl`；最终通过结果写 `vn/supervisor_review.json`。
 
 ## 验证
@@ -50,4 +52,4 @@
 - 新增编剧归属测试：归属表可把错误 speaker 修正为原文说话人；`uncertain` 时不改原值。
 - 新增 VNMode live 模式测试：编剧逐句归属先于监督执行，最终脚本的每句台词都有 source。
 - 确定性多说话人回归：`"阿棠说：“A。”沈砚问：“B。”"` 正确拆成两个 speaker；跨场景的“后院查过了？”归属裴照。
-- 全量测试：**247 项全绿**；场景测试 19/19。
+- 全量测试：**257 项全绿**；场景测试 19/19。

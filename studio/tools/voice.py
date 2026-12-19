@@ -39,7 +39,9 @@ def build_cast(script: Mapping[str, Any], bible: Any) -> dict[str, Any]:
     for index, (cid, info) in enumerate((script.get("characters") or {}).items()):
         card = cards.get(cid, {"id": cid, "name": info.get("name")})
         chosen = _voice_for(card, index)
-        cast.append({"character_id": cid, "reason": "按人物卡音色与气质分配", **chosen})
+        gender = str(card.get("gender") or "").strip()
+        reason = f"按人物卡音色与气质分配（性别：{gender}）" if gender else "按人物卡音色与气质分配"
+        cast.append({"character_id": cid, "reason": reason, **chosen})
     return {
         "schema_version": 1,
         "cast": cast,

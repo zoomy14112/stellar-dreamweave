@@ -248,6 +248,26 @@ def _pronoun_names(value: str) -> list[str]:
     return names
 
 
+def _infer_gender(name: str, value: str, aliases: list[str]) -> str:
+    """本地降级抽取也给出性别；代词/上下文不足时保留「未明确」。"""
+    if "她" in aliases:
+        return "女"
+    if "他" in aliases:
+        return "男"
+    if not name or name in {"叙述者", "我"}:
+        return "未明确"
+    he = she = 0
+    for match in re.finditer(re.escape(name), value):
+        window = value[max(0, match.start() - 40) : match.end() + 60]
+        he += window.count("他")
+        she += window.count("她")
+    if she > he:
+        return "女"
+    if he > she:
+        return "男"
+    return "未明确"
+
+
 def extract_characters(text: str, *, limit: int = 6) -> dict[str, dict[str, Any]]:
     """从完整小说里抽取出场人物，作为无圣经时的 VN 降级角色表。
 
@@ -280,6 +300,7 @@ def extract_characters(text: str, *, limit: int = 6) -> dict[str, dict[str, Any]
             "id": cid,
             "name": name,
             "role": "narrator" if pronoun_aliases.get(name) == "我" else "character",
+            "gender": _infer_gender(name, value, aliases),
             "aliases": aliases,
             "appearance": {},
             "personality": {},
@@ -1287,17 +1308,22 @@ class DirectorAgent:
             self.characters = extract_characters(manuscript)
         characters: dict[str, Any] = {}
         for index, (cid, card) in enumerate(self.characters.items()):
+            appearance = card.get("appearance") if isinstance(card.get("appearance"), dict) else {}
             characters[cid] = {
                 "name": str(card.get("name") or cid),
+                "gender": str(
+                    card.get("gender") or appearance.get("gender") or "未明确"
+                ).strip(),
                 "color": _character_color(index),
                 "voice": str((card.get("voice") or {}).get("voice_id") or ""),
                 "sprite": f"characters/{cid}.png",
-                "appearance": card.get("appearance") or {},
+                "appearance": appearance,
                 "aliases": list(card.get("aliases") or []) if isinstance(card.get("aliases"), list) else [],
             }
         if not characters:
             characters["CH-001"] = {
                 "name": "旁白",
+                "gender": "未明确",
                 "color": "#b23a2b",
                 "voice": "claire",
                 "sprite": "characters/CH-001.png",

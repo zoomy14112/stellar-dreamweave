@@ -10,6 +10,7 @@
   "name": "人物名",
   "aliases": [],
   "role": "protagonist | antagonist | supporting",
+  "gender": "男 | 女 | 其他 | 未明确",
   "age": "年龄或年龄感",
   "appearance": {
     "hair": "",

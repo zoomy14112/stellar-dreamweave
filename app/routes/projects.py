@@ -112,7 +112,8 @@ def project_summary(settings: Settings, project_id: str) -> dict[str, Any]:
         "canon_updates": _read_jsonl(project, "bible/canon_updates.jsonl", limit=30),
         "chat_count": len(chat),
         "has_manuscript": bool(
-            project.path("manuscript/full.md").is_file()
+            project.path("manuscript/cleaned.md").is_file()
+            or project.path("manuscript/full.md").is_file()
             or project.path("manuscript/original.md").is_file()
             or project.path("continuation/full.md").is_file()
         ),
@@ -157,9 +158,9 @@ def project_quality(settings: Settings, project_id: str) -> dict[str, Any]:
 
 def project_manuscript(settings: Settings, project_id: str) -> dict[str, Any]:
     project = _project(settings, project_id)
-    full_path = project.path("manuscript/full.md")
+    full_path = project.path("manuscript/cleaned.md")
     if not full_path.is_file():
-        for fallback in ("manuscript/original.md", "continuation/full.md"):
+        for fallback in ("manuscript/full.md", "manuscript/original.md", "continuation/full.md"):
             candidate = project.path(fallback)
             if candidate.is_file():
                 full_path = candidate

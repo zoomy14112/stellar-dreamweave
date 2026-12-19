@@ -51,11 +51,16 @@ _APPEARANCE_PLACEHOLDERS = {"原文未描写", "未描写", "未知", "未提及
 def _appearance(card: Mapping[str, Any]) -> str:
     appearance = card.get("appearance") or {}
     if isinstance(appearance, Mapping):
-        bits = [
+        bits = []
+        gender = str(card.get("gender") or appearance.get("gender") or "").strip()
+        if gender:
+            bits.append(f"性别: {gender}")
+        bits.extend(
             f"{key}: {value}"
             for key, value in appearance.items()
-            if value and str(value).strip() not in _APPEARANCE_PLACEHOLDERS
-        ]
+            if key != "gender"
+            and value and str(value).strip() not in _APPEARANCE_PLACEHOLDERS
+        )
         if bits:
             return "；".join(str(bit) for bit in bits)
     for key in ("summary", "description", "look"):

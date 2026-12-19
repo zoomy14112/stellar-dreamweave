@@ -1147,10 +1147,6 @@
     score.appendChild(dl);
     grid.appendChild(score);
     if (summary.project.mode === "vn") {
-      var vnNote = card("视觉小说质检摘要", null);
-      vnNote.appendChild(el("p", "", "视觉小说只展示质检摘要，不逐条展开内部脚本问题。"));
-      vnNote.appendChild(el("p", "muted", "请在视觉小说页查看改编剧本，并选择接受、重新生成或停止。"));
-      grid.appendChild(vnNote);
       body.appendChild(grid);
       return;
     }
@@ -1522,40 +1518,71 @@
   }
 
   async function renderChatTab(body, projectId) {
-    var panel = card("制作人", null);
+    var panel = card("制作人", null, "chat-panel");
+    panel.appendChild(el("p", "muted chat-intro", "制作人会结合项目状态、监督意见与下一步行动回答。对话只保存在本地项目里。"));
     var list = el("div", "chat-list");
+    var empty = el("p", "empty-state chat-empty", "读取对话中…");
+    list.appendChild(empty);
     var form = el("form", "chat-form");
-    var area = input("message", "", "textarea", { rows: 3, placeholder: "问：第 2 章为什么被打回？下一步建议？" });
-    form.appendChild(area);
-    form.appendChild(actionRow([button("发送", async function (event) {
+    var area = input("message", "", "textarea", {
+      rows: 3,
+      placeholder: "例如：第 2 章为什么被打回？下一步先修哪里？"
+    });
+    form.appendChild(field("询问制作人", area, "Ctrl/⌘ + Enter 发送；对话会作为后续项目的上下文。"));
+    var send = button("发送", async function (event) {
       event.preventDefault();
       var message = area.value.trim();
-      if (!message) return;
+      if (!message || send.disabled) return;
       area.value = "";
-      list.appendChild(chatLine("user", message));
+      appendMessage("user", message);
+      send.disabled = true;
       try {
         var result = await API.chatSend(projectId, message);
-        list.appendChild(chatLine("assistant", result.reply));
+        appendMessage("assistant", result.reply);
       } catch (error) {
-        list.appendChild(chatLine("assistant", "错误：" + error.message));
+        appendMessage("assistant", "错误：" + error.message);
+      } finally {
+        send.disabled = false;
+        area.focus();
       }
-      list.scrollTop = list.scrollHeight;
-    }, "btn btn--primary")]));
+    }, "btn btn--primary");
+    form.appendChild(actionRow([send, el("span", "muted chat-hint", "对话按项目隔离，不会上传到其他项目。")]));
     panel.appendChild(list);
     panel.appendChild(form);
     body.appendChild(panel);
+
+    function appendMessage(role, content, time) {
+      if (empty.parentNode) empty.remove();
+      list.appendChild(chatLine(role, content, time));
+      list.scrollTop = list.scrollHeight;
+    }
+
+    area.addEventListener("keydown", function (event) {
+      if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
+        event.preventDefault();
+        send.click();
+      }
+    });
+
     try {
       var history = await API.chat(projectId);
-      (history.messages || []).forEach(function (message) { list.appendChild(chatLine(message.role, message.content)); });
+      var messages = history.messages || [];
+      if (!messages.length) {
+        empty.textContent = "还没有对话。可以先问制作人项目现在卡在哪里，或下一步该做什么。";
+      }
+      messages.forEach(function (message) {
+        appendMessage(message.role, message.content, message.time);
+      });
     } catch (error) {
-      list.appendChild(el("p", "muted", error.message));
+      empty.textContent = "对话读取失败：" + error.message;
     }
   }
 
-  function chatLine(role, content) {
+  function chatLine(role, content, time) {
     var line = el("div", "chat-line chat-line--" + role);
     line.appendChild(el("b", "", role === "user" ? "你" : "制作人"));
     line.appendChild(el("p", "", content));
+    if (time) line.appendChild(el("small", "chat-time", shortTime(time)));
     return line;
   }
 

@@ -90,11 +90,24 @@ def validate_bible(bible: Bible) -> list[Issue]:
             )
         character_names.add(name)
         appearance = character.get("appearance")
+        appearance_gender = (
+            str(appearance.get("gender") or "").strip()
+            if isinstance(appearance, dict)
+            else ""
+        )
+        gender = str(character.get("gender") or appearance_gender).strip()
+        if not gender:
+            add(
+                "character",
+                f"人物 {name or character_id or '?'} 缺少性别",
+                "在人物卡 gender 填「男」「女」「其他」或「未明确」；优先依据原文称谓、代词与关系推断",
+            )
         visible = (
             [
                 str(value).strip()
-                for value in appearance.values()
-                if str(value).strip() and str(value).strip() not in _APPEARANCE_PLACEHOLDERS
+                for key, value in appearance.items()
+                if key != "gender"
+                and str(value).strip() and str(value).strip() not in _APPEARANCE_PLACEHOLDERS
             ]
             if isinstance(appearance, dict)
             else []

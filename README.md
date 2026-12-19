@@ -56,7 +56,9 @@ python scripts/run_continue.py --live --original-file draft.md
 
 用户提供的完整小说 → 导演/人物 subagent 场景改编 → VN 脚本校验 → **用户确认剧本** → 作画（方舟 Ark 主用 + GPT 备用 + 占位）→ 配音（CosyVoice2，缓存/缺音）→ 构建内嵌播放器 → 资源完整性校验。Web 工坊中，剧本完成监督后项目停在 `awaiting_confirmation`；监督有保留意见时同样进入待用户决定状态。此时前端只展示改编后的剧本，由用户选择“接受 / 重新生成 / 停止”，不在质检页逐条展开内部问题。用户接受后才进入作画、配音和构建；CLI 默认连续执行。
 
-改编会为演出做适当调整：对话与心理描写自动显示对应人物立绘（心理描写使用 `mode=thought`），同一 `staging.location` 复用同一张背景，不按场景/情绪做无意义差分。人物抽取优先使用原文姓名；如果全文没有姓名、只用「我/他/她」指代，则建立“叙述者/同行者”人物卡并绑定代词别名，拒绝把高考、时候等普通词当人名。前端剧本页会逐句显示 speaker、source 与推断依据。
+改编会为演出做适当调整：对话与心理描写自动显示对应人物立绘（心理描写使用 `mode=thought`），同一 `staging.location` 复用同一张背景，不按场景/情绪做无意义差分。人物抽取优先使用原文姓名；如果全文没有姓名、只用「我/他/她」指代，则建立“叙述者/同行者”人物卡并绑定代词别名，拒绝把高考、时候等普通词当人名。每张人物卡都必须填写 `gender`（男/女/其他/未明确），性别依据写入推断说明；立绘与选角提示词会带上性别。前端剧本页会逐句显示 speaker、source 与推断依据。
+
+预处理先由 `preprocess` SKILL 模型执行输入清洗：删除 HTML、Markdown 标记、章节号/页码、目录、版权/致谢/作者说明，并可丢弃明显的后记、附录、番外说明等非正文内容；保留人物、事件、对话、伏笔与结局。必要时按段/句分块清洗，避免输出截断；模型清洗结果写入 `manuscript/cleaned.md`，Web 的“正文”栏优先展示它，原始输入仍保留在归档文件中。人物卡、世界观、风格卡、大纲与澄清问题仍由同一 `preprocess` SKILL + 模型生成，Python 只做必要的输入切片、格式归一化与结果校验。视觉小说的小说分析调用失败或返回无法解析的 JSON 时直接标记失败，不再降级为本地角色抽取；预处理清洗/分析输出上限为 16000 token。
 
 生成后先由编剧逐句确认 speaker 与 source（按场景/对话分批，输出归属表与证据）；每句 `dialogue` 必须带 `source`（原文中含该台词与说话人归属的原句/原段）。监督再逐句核对 speaker/source；未通过会把问题同时发给编剧（补说话人与来源）和导演（调整演出），修订后重新审核。最多 3 轮；仍未通过时保留问题并停在待用户决定状态，由用户选择接受、重新生成或停止。
 
@@ -136,7 +138,7 @@ data/projects/<id>/vn/
 ## 测试与验收
 
 ```bash
-python tests/run_all.py                 # 247 项单元/集成测试
+python tests/run_all.py                 # 257 项单元/集成测试
 python tests/scenarios/run.py --mock    # 19 个场景，生成 docs/scenario_test_report.md
 python scripts/probe_models.py --all --yes
 python scripts/smoke_real.py --mode all

@@ -38,6 +38,13 @@
 - `studio/tools/voice.py`：`full` 档心声使用 `speaker` 音色。
 - `studio/agents/roles.py`：圣经输出地点章节；VN 监督提示增加立绘/背景复用检查。
 
+## 预处理清洗与失败策略
+
+- 视觉小说先生成 `preprocess:clean` 模型调用：由 `preprocess` SKILL 清洗 HTML/Markdown/章节号/页码，丢弃后记、附录、版权/致谢等非正文，保留情节、对话与伏笔；按段/句分块以避免输出截断。
+- 清洗后的正文写入 `manuscript/cleaned.md`，“正文”栏优先展示；原始输入保留。
+- 预处理输出 `max_tokens` 提升到 16000，避免完整小说分析 JSON 被截断。
+- `vn:analyze` 返回不可解析 JSON 或仍含非法人物名时直接标记项目失败，不再降级为本地 `extract_characters()`。
+
 ## 监督反馈与对话来源
 
 - 生成后先由编剧 `ScreenwriterAgent.annotate_vn_dialogues()` 逐句确认 speaker 与 source（输出 scene_id/step_index/speaker/source/evidence）；不确定时标 uncertain、不猜。
@@ -47,7 +54,7 @@
 
 ## 验证
 
-- 自动化测试：**247 项全绿**。
+- 自动化测试：**257 项全绿**。
 - 场景测试：**19/19 通过**。
 - Mock VN 冒烟：4 个场景共享 1 张背景，2 个角色立绘；台词/心声均带 speaker 与 position，台词另带可核对 source。
 - 播放器模板两段内嵌 JS 均通过 `node --check`。

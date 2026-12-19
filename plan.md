@@ -531,7 +531,7 @@ schema: schema.json
 
 ### 3.10 人物 subagent（导演组）
 
-人物卡至少包含：
+人物卡至少包含性别 `gender`（男/女/其他/未明确）与外观特征：
 
 ```json
 {
@@ -539,6 +539,7 @@ schema: schema.json
   "name": "沈砚",
   "aliases": ["阿砚"],
   "role": "protagonist",
+  "gender": "男",
   "age": "二十七",
   "appearance": {"hair": "黑发束冠", "eyes": "琥珀色", "outfit": "洗旧的青衫", "build": "清瘦"},
   "personality": {
@@ -1542,7 +1543,7 @@ data: {"code":"MODEL_TIMEOUT","message":"主模型超时","hint":"请检查网�
 - [x] GitHub Actions：无密钥测试；
 - [x] **验收**：`python tests/run_all.py` 全绿；场景报告生成；冒烟通过。
 
-> **P5 状态（2026-11-26）**：已完成。自动化测试 **247 项全绿**（剧本监督只留意见并交由用户决定后）；19/19 场景通过并生成 `docs/scenario_test_report.md`；四类服务真实探针通过（`docs/verification/p5_probe.md`）；真实冒烟：许愿 1 章 104.1s（done / needs_user 80，非阻断警告继续）、残篇 1 章 46.8s（pass 88，原文逐字保留）、VN 预览多张图 + 1 条 TTS（verify ok）。方舟 `doubao-seedream-5-0-flash-260915` 已确认开通并真实出图。`docs/verification/p5_real_smoke.md` 汇总证据。
+> **P5 状态（2026-11-26）**：已完成。自动化测试 **257 项全绿**（剧本监督只留意见并交由用户决定后）；19/19 场景通过并生成 `docs/scenario_test_report.md`；四类服务真实探针通过（`docs/verification/p5_probe.md`）；真实冒烟：许愿 1 章 104.1s（done / needs_user 80，非阻断警告继续）、残篇 1 章 46.8s（pass 88，原文逐字保留）、VN 预览多张图 + 1 条 TTS（verify ok）。方舟 `doubao-seedream-5-0-flash-260915` 已确认开通并真实出图。`docs/verification/p5_real_smoke.md` 汇总证据。
 
 **P6 文档与用户测试**
 

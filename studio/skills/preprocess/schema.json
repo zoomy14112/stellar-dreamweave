@@ -48,11 +48,12 @@
       "minItems": 2,
       "items": {
         "type": "object",
-        "required": ["id", "name", "role", "personality", "speech"],
+        "required": ["id", "name", "role", "gender", "personality", "speech"],
         "properties": {
           "id": {"type": "string"},
           "name": {"type": "string"},
           "role": {"type": "string"},
+          "gender": {"type": "string", "minLength": 1, "maxLength": 20},
           "age": {"type": "string"},
           "appearance": {"type": "object"},
           "personality": {"type": "object"},

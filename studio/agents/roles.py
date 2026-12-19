@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import Any, Iterable, Mapping
 
 from studio.agents.base import AgentError, SubAgent, describe_exception
@@ -12,6 +13,7 @@ from studio.memory.profile import Profile
 from studio.params import ProjectParams
 from studio.pov import pov_instruction, pov_label
 from studio.skills_loader import Skill
+from studio.text_clean import clean_source_text
 from studio.vn.script import (
     DIALOGUE_MAP_SCHEMA,
     SCENE_REVISION_SCHEMA,
@@ -22,6 +24,50 @@ from studio.vn.script import (
 
 def _json(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, indent=2)
+
+SOURCE_CLEAN_SCHEMA = {
+    "type": "object",
+    "required": ["cleaned_text"],
+    "properties": {
+        "cleaned_text": {"type": "string", "minLength": 1},
+        "discarded": {"type": "array", "items": {"type": "string"}},
+        "notes": {"type": "string"},
+    },
+}
+
+
+
+
+def _source_chunks(text: str, *, limit: int = 6000) -> list[str]:
+    """按段落/句子切成模型清洗块，避免超长输入或输出被截断。"""
+    paragraphs = [item.strip() for item in re.split(r"\n\s*\n", text) if item.strip()]
+    pieces: list[str] = []
+    for paragraph in paragraphs:
+        if len(paragraph) <= limit:
+            pieces.append(paragraph)
+            continue
+        sentences = [
+            item.strip()
+            for item in re.split(r"(?<=[。！？!?…])", paragraph)
+            if item.strip()
+        ]
+        for sentence in sentences or [paragraph]:
+            while len(sentence) > limit:
+                pieces.append(sentence[:limit])
+                sentence = sentence[limit:]
+            if sentence:
+                pieces.append(sentence)
+    chunks: list[str] = []
+    current = ""
+    for piece in pieces:
+        if current and len(current) + len(piece) + 1 > limit:
+            chunks.append(current)
+            current = piece
+        else:
+            current = f"{current}\n{piece}".strip() if current else piece
+    if current:
+        chunks.append(current)
+    return chunks or [text[:limit]]
 
 
 def _as_list(value: Any) -> list[str]:
@@ -77,12 +123,18 @@ def format_bible(bible: Bible, *, include_outline: bool = True) -> str:
         appearance_text = "、".join(
             f"{key}:{value}"
             for key, value in appearance.items()
-            if str(value).strip() and str(value).strip() not in placeholders
+            if key != "gender"
+            and str(value).strip() and str(value).strip() not in placeholders
         )
         aliases = "、".join(_as_list(character.get("aliases")))
+        gender = str(
+            character.get("gender")
+            or appearance.get("gender")
+            or "未明确"
+        ).strip()
         lines.append(
             f"- {character.get('id', '')} {character.get('name', '')}"
-            f"（{character.get('role', '')}，{character.get('age', '')}）："
+            f"（{character.get('role', '')}，{character.get('age', '')}，性别 {gender}）："
             f"别名 {aliases or '无'}；外观 {appearance_text or '未填写'}；"
             f"特质 {'、'.join(_as_list(personality.get('traits')))}；"
             f"缺陷 {personality.get('flaw', '')}；"
@@ -173,6 +225,7 @@ class PreprocessorAgent:
         temperature: float | None = None,
         prior_clarifications: list[dict[str, Any]] | None = None,
     ) -> Bible:
+        brief = clean_source_text(brief)
         blocks = [
             ContextBlock("USER-BRIEF", "brief", brief, priority=0),
             ContextBlock("PROFILE", "profile", profile.summary(), priority=2),
@@ -207,6 +260,9 @@ class PreprocessorAgent:
             "name 使用「叙述者」「同行者」等稳定称谓，把 我/他/她 放入 aliases；不要因为“不是人名”而丢弃；\n"
             "- 绝不能把「高考/时候/应该/高中/任何」等普通词、抽象词、时间词当人名；\n"
             "- 同一人物的别名、昵称、称谓合并到 aliases，不要拆成多个角色；id 使用 CH-### 且唯一；\n"
+            "- 每个人物必须有 gender 字段，取「男」「女」「其他」「未明确」之一；\n"
+            "- 性别优先依据原文明确称谓、代词、亲属/关系与叙述线索；原文未直接说明时也要根据这些线索推断，"
+            "并把推断写入 assumptions；确实无法判断时才写「未明确」，绝不能省略；\n"
             "- appearance 必须是具体可见特征（hair/eyes/outfit/build/age 等），不要只写气质；\n"
             "- 原文没有明确描写时，请给出与时代/身份/气质一致、可跨图复用的具体设计，不要写「原文未描写」「未知」；\n"
             "- speech 要写句长、用词、语气词、回避方式；关系写到具体对象；\n"
@@ -228,7 +284,7 @@ class PreprocessorAgent:
             # 完整小说/原文不能被 6000 token 的默认预算截断；
             # 预算不足时宁可让模型端点明确报错，也不静默丢原文。
             budget=max(self.agent.context_budget, sum(block.tokens for block in blocks) + 500),
-            max_tokens=8000,
+            max_tokens=16000,
         )
         if not isinstance(result.output, dict):
             raise AgentError("preprocess", "BAD_OUTPUT", "预处理输出不是 JSON 对象")
@@ -236,6 +292,46 @@ class PreprocessorAgent:
         if not bible.chapter_plans():
             raise AgentError("preprocess", "EMPTY_OUTLINE", "预处理没有产出分章大纲")
         return bible
+
+    def clean_source(
+        self,
+        text: str,
+        params: ProjectParams,
+        profile: Profile,
+    ) -> str:
+        """用 preprocess SKILL 清洗原文，并按内容判断删除后记/附录等非正文。"""
+        value = str(text or "").strip()
+        if not value:
+            return ""
+        chunks = _source_chunks(value)
+        cleaned_parts: list[str] = []
+        for index, chunk in enumerate(chunks, 1):
+            blocks = [
+                ContextBlock("RAW-SOURCE", "chapter", chunk, priority=0),
+                ContextBlock("PROFILE", "profile", profile.summary(), priority=2),
+                ContextBlock("PARAMS", "params", _json(params.to_dict()), priority=1),
+            ]
+            result = self.agent.run(
+                "你是预处理编辑。请清洗 RAW-SOURCE 这段小说原文，只保留叙事正文：\n"
+                "- 删除 HTML、Markdown 标记、章节号/页码/目录、版权/致谢/作者说明等排版或非正文内容；\n"
+                "- 可以删除明显的后记、附录、番外说明、广告、评论区等不影响正文叙事的文本；\n"
+                "- 保留人物、事件、对话、伏笔与结局，不得改写情节、人物关系、台词或叙述视角；\n"
+                "- 合并不自然的软换行；原文没有明显段落时按句意补段落；\n"
+                "- 输出 JSON：{\"cleaned_text\": \"清洗后的正文\", \"discarded\": [\"删除的内容类型\"], \"notes\": \"说明\"}。\n"
+                f"这是第 {index}/{len(chunks)} 段；只清洗本段，不要扩写。",
+                context_blocks=blocks,
+                task_id=f"preprocess:clean:{index}",
+                output_mode="json",
+                schema_override=SOURCE_CLEAN_SCHEMA,
+                temperature=params.temperature("preprocess"),
+                budget=max(self.agent.context_budget, sum(block.tokens for block in blocks) + 500),
+                max_tokens=16000,
+            )
+            output = result.output
+            if not isinstance(output, dict) or not str(output.get("cleaned_text") or "").strip():
+                raise AgentError("preprocess", "BAD_CLEANED_TEXT", "输入清洗没有返回正文")
+            cleaned_parts.append(str(output["cleaned_text"]).strip())
+        return "\n\n".join(cleaned_parts)
 
     def revise(self, bible: Bible, review: Review, params: ProjectParams, profile: Profile) -> Bible:
         blocks = [
@@ -253,7 +349,7 @@ class PreprocessorAgent:
             task_id="preprocess:revise",
             output_mode="json",
             temperature=params.temperature("preprocess"),
-            max_tokens=8000,
+            max_tokens=16000,
         )
         if not isinstance(result.output, dict):
             raise AgentError("preprocess", "BAD_OUTPUT", "预处理修订输出不是 JSON 对象")

@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from typing import Any, Callable
 
 from studio.agents.base import describe_exception
-from studio.agents.director import DirectorAgent, extract_characters
+from studio.agents.director import DirectorAgent
 from studio.agents.roles import PreprocessorAgent, ScreenwriterAgent, SupervisorAgent
 from studio.contracts import Bible, Issue, Review
 from studio.logging import AgentLogger
@@ -17,6 +17,7 @@ from studio.pipeline.cancel import PipelineCancelled
 from studio.pipeline.continuation import ContinuationError
 from studio.pipeline.quality import render_quality_markdown
 from studio.skills_loader import Skill, load_all_skills
+from studio.text_clean import clean_source_text
 from studio.validators.rules import is_blocking, validate_bible
 from studio.tools.art import ArtService
 from studio.tools.voice import VoiceService
@@ -25,6 +26,7 @@ from studio.vn.script import (
     VNError,
     normalize_script,
     normalize_steps,
+    repair_script,
     script_stats,
     source_problems,
     validate_script,
@@ -257,16 +259,47 @@ class VNMode:
         }
         self.project.save_quality(quality, render_quality_markdown(quality))
 
-    def _manuscript(self, value: str | None) -> str:
+    def _manuscript(
+        self,
+        value: str | None,
+        *,
+        prefer_cleaned: bool = False,
+        raw: bool = False,
+    ) -> str:
         if value is not None and str(value).strip():
-            return str(value)
-        for relative in ("manuscript/full.md", "manuscript/original.md", "continuation/full.md"):
+            text = str(value)
+            if raw:
+                return text
+            cleaned = clean_source_text(text)
+            self._save_cleaned_manuscript(cleaned)
+            return cleaned
+        candidates = ("manuscript/full.md", "manuscript/original.md", "continuation/full.md")
+        if prefer_cleaned:
+            candidates = ("manuscript/cleaned.md", *candidates)
+        for relative in candidates:
             path = self.project.path(relative)
             if path.is_file():
                 text = path.read_text(encoding="utf-8").strip()
                 if text:
-                    return text
+                    if raw:
+                        return text
+                    cleaned = clean_source_text(text)
+                    self._save_cleaned_manuscript(cleaned)
+                    return cleaned
         raise ContinuationError("NO_MANUSCRIPT", "项目没有可用于改编的正文")
+
+    def _save_cleaned_manuscript(self, text: str) -> None:
+        """把清洗后的正文落到 manuscript/cleaned.md，供“正文”栏展示。"""
+        cleaned = str(text or "").strip()
+        if not cleaned:
+            return
+        path = self.project.path("manuscript/cleaned.md")
+        try:
+            if path.is_file() and path.read_text(encoding="utf-8").strip() == cleaned:
+                return
+        except OSError:
+            pass
+        self.project.write_text("manuscript/cleaned.md", cleaned + "\n")
 
     def _ensure_pronoun_aliases(self, bible: Bible, text: str) -> bool:
         changed = False
@@ -334,10 +367,14 @@ class VNMode:
                 summary="视觉小说预处理的人物名/外观/设定需要修正。",
             )
             bible = agent.revise(bible, review, self.params, self.profile)
+        if not bible.characters:
+            raise VNError("小说分析没有返回人物卡；已停止，不再降级为本地角色抽取")
         if self._character_names_need_repair(bible):
-            local = extract_characters(text)
-            if local:
-                bible.characters = list(local.values())
+            raise VNError("小说分析结果仍包含不像人名的角色；已停止，不再降级为本地角色抽取")
+        remaining = validate_bible(bible)
+        if is_blocking(remaining):
+            detail = "；".join(issue.evidence for issue in remaining[:5])
+            raise VNError(f"小说分析结果未通过本地人物/设定校验：{detail}")
         self._ensure_pronoun_aliases(bible, text)
         return bible
 
@@ -345,7 +382,29 @@ class VNMode:
         self._check_cancel("vn")
         self.project.set_status("running")
         self.project.update_stage("vn_parse", "running")
-        text = self._manuscript(manuscript)
+        text = self._manuscript(manuscript, raw=not self.mock)
+        if not self.mock and self.backend is not None:
+            self.project.update_stage("vn_parse", "running", message="预处理 SKILL 清洗原文")
+            try:
+                cleaner = PreprocessorAgent(
+                    self.skills["preprocess"],
+                    self.backend,
+                    tools=self.tools,
+                    logger=self.logger,
+                    project=self.project,
+                )
+                text = cleaner.clean_source(text, self.params, self.profile)
+                self._save_cleaned_manuscript(text)
+                self._emit("vn_parse", f"SKILL 清洗完成：{len(text)} 字")
+            except Exception as exc:  # noqa: BLE001 - 清洗失败不能带脏原文继续
+                message = f"输入清洗失败：{describe_exception(exc)}"
+                self.project.record_decision(
+                    "vn_clean_error", {"message": message, "source_chars": len(text)}
+                )
+                self.project.update_stage("vn_parse", "failed", message=message)
+                self.project.set_status("failed")
+                self._emit("vn_parse", message)
+                raise VNError(message) from exc
         self.bible = self._load_bible()
         if self._ensure_pronoun_aliases(self.bible, text):
             self.project.save_bible(self.bible)
@@ -354,29 +413,23 @@ class VNMode:
             or self._character_names_need_repair(self.bible)
         )
         if needs_characters:
-            if self.mock:
-                local = extract_characters(text)
-                if local:
-                    self.bible.characters = list(local.values())
-                    self.project.save_bible(self.bible)
-            else:
-                self.project.update_stage("vn_analyze", "running", message="分析完整小说")
-                try:
-                    self.bible = self._analyze_novel(text)
-                    if self._character_names_need_repair(self.bible):
-                        local = extract_characters(text)
-                        if local:
-                            self.bible.characters = list(local.values())
-                    self.project.save_bible(self.bible)
-                    self._emit("vn_analyze", f"小说分析完成：{len(self.bible.characters)} 个人物")
-                    self.project.update_stage("vn_analyze", "done")
-                except Exception as exc:  # noqa: BLE001 - 分析失败降级为本地抽取
-                    local = extract_characters(text)
-                    if local:
-                        self.bible.characters = list(local.values())
-                        self.project.save_bible(self.bible)
-                    self._emit("vn_analyze", f"小说分析失败，使用本地角色抽取：{exc}")
-                    self.project.update_stage("vn_analyze", "done", message="降级为本地角色抽取")
+            # Mock 也走同一条 PreprocessorAgent/SKILL 路径；不再用本地抽取代替模型。
+            self.project.update_stage("vn_analyze", "running", message="分析完整小说")
+            try:
+                self.bible = self._analyze_novel(text)
+                self.project.save_bible(self.bible)
+                self._emit("vn_analyze", f"小说分析完成：{len(self.bible.characters)} 个人物")
+                self.project.update_stage("vn_analyze", "done")
+            except Exception as exc:  # noqa: BLE001 - 分析失败直接报错，不静默降级
+                message = f"小说分析失败：{describe_exception(exc)}"
+                self.project.record_decision(
+                    "vn_analysis_error",
+                    {"message": message, "source_chars": len(text)},
+                )
+                self.project.update_stage("vn_analyze", "failed", message=message)
+                self.project.set_status("failed")
+                self._emit("vn_analyze", message)
+                raise VNError(message) from exc
         self._emit("vn_parse", f"已读取正文 {len(text)} 字")
         self.project.update_stage("vn_parse", "done", message=f"{len(text)} 字")
 
@@ -424,6 +477,7 @@ class VNMode:
                     "vn_attribute", "done", message="标注失败，交由监督与修订兜底"
                 )
                 self._emit("vn_attribute", f"编剧逐句标注失败：{exc}")
+        repair_script(script)
         normalize_script(script)
         errors = validate_script(script)
         if errors:
@@ -554,6 +608,7 @@ class VNMode:
             self.project.write_json(f"vn/script_round_{round_no:02d}.json", script)
             self.project.write_json("vn/script.json", script)
         # 监督只提供意见；结构校验通过后由用户决定接受/重新生成/停止。
+        repair_script(script)
         normalize_script(script)
         errors = validate_script(script)
         if errors:
@@ -606,8 +661,9 @@ class VNMode:
         script = self.project.read_json("vn/script.json", None)
         if not isinstance(script, dict):
             raise VNError("尚未生成可确认的视觉小说剧本")
+        repair_script(script)
         normalize_script(script)
-        text = self._manuscript(None)
+        text = self._manuscript(None, prefer_cleaned=True)
         self.bible = self._load_bible()
         errors = (
             validate_script(script)

@@ -176,9 +176,8 @@ def normalize_script(script: Any) -> Any:
     """
     if not isinstance(script, dict):
         return script
-    for scene in script.get("scenes") or []:
-        if not isinstance(scene, dict):
-            continue
+    scenes = [scene for scene in script.get("scenes") or [] if isinstance(scene, dict)]
+    for index, scene in enumerate(scenes):
         staging = scene.get("staging") if isinstance(scene.get("staging"), Mapping) else {}
         fallback = str(
             scene.get("background")
@@ -188,16 +187,90 @@ def normalize_script(script: Any) -> Any:
         ).strip()
         steps: list[dict[str, Any]] = []
         for step in normalize_steps(scene.get("steps")):
-            if step.get("type") == "background":
+            kind = step.get("type")
+            if kind == "background":
                 asset = str(step.get("asset") or "").strip() or fallback
                 if not asset:
                     continue
                 step["asset"] = asset
+            # 旧脚本/修订模型会在非最终场景插入 end；播放器会把它当成
+            # 整部作品结束，导致故事在中途显示“故事读完了”。
+            if kind == "end" and index < len(scenes) - 1:
+                continue
             steps.append(step)
         scene["steps"] = steps
+    if scenes:
+        last_steps = [
+            step for step in normalize_steps(scenes[-1].get("steps"))
+            if step.get("type") != "end"
+        ]
+        last_steps.append({"type": "end"})
+        scenes[-1]["steps"] = last_steps
     return script
 
 
+
+
+_QUOTE_TEXT_RE = re.compile(r"[“\"「『]([^”\"」』]{1,2000})[”\"」』]")
+
+
+def _step_text_from_source(source: Any) -> str:
+    value = str(source or "").strip()
+    if not value:
+        return ""
+    match = _QUOTE_TEXT_RE.search(value)
+    if match:
+        return match.group(1).strip()
+    return value[:2000]
+
+
+def repair_script(script: Any) -> Any:
+    """修复修订模型留下的空文本/未知人物引用，避免整部脚本最终失败。
+
+    - dialogue/narration 文本为空时，从 source 的引号台词或来源段落回填；
+    - 未知 speaker 的 dialogue 降级为 narration，保留文本；
+    - 未知 character 的 show/hide 直接移除；
+    - 无法回填的空文本步骤移除。
+    """
+    if not isinstance(script, dict):
+        return script
+    characters = script.get("characters")
+    known = set(characters.keys()) if isinstance(characters, Mapping) else set()
+    for scene in script.get("scenes") or []:
+        if not isinstance(scene, dict):
+            continue
+        steps: list[dict[str, Any]] = []
+        for raw in scene.get("steps") or []:
+            if not isinstance(raw, Mapping):
+                continue
+            step = dict(raw)
+            kind = str(step.get("type") or "").strip().lower()
+            if kind in {"show", "hide"}:
+                character = str(step.get("character") or "").strip()
+                if character and character not in known:
+                    continue
+            if kind in {"narration", "dialogue"}:
+                text = str(step.get("text") or "").strip()
+                if not text:
+                    text = _step_text_from_source(step.get("source"))
+                    if text:
+                        step["text"] = text
+                    else:
+                        continue
+                speaker = str(step.get("speaker") or "").strip()
+                if kind == "dialogue":
+                    if speaker not in known:
+                        step["type"] = "narration"
+                        for key in ("speaker", "position", "emotion", "mode"):
+                            step.pop(key, None)
+                elif speaker and speaker not in known:
+                    step.pop("speaker", None)
+                    step.pop("position", None)
+                    if str(step.get("mode") or "") == "thought":
+                        step.pop("mode", None)
+            steps.append(step)
+        scene["steps"] = steps
+    return script
 def make_step(kind: str, **fields: Any) -> dict[str, Any]:
     kind = str(kind or "").strip()
     if kind not in STEP_TYPES:
